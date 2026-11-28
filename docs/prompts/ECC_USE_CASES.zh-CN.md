@@ -159,6 +159,8 @@ $product-capability $orch-add-feature $react-patterns $tdd-workflow
 
 先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、docs/module_map.md、后端 docs/api-contracts 与真实 API 契约、真实代码和测试。以当前模块 public.ts、实际路由、服务端授权和可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把页面、API adapter 或文档存在等同于功能已端到端交付。
 
+当前代码/测试定位锚点：src/modules/identity/、src/pages/users/、src/pages/admins/、src/pages/roles/、src/components/auth/；优先复用 UserListPage.test.tsx、AdminListPage.test.tsx、RolePermissionPage.test.tsx、auth.test.tsx。核验平台管理员与普通用户身份、角色权限矩阵、路由守卫和服务端授权。
+
 读取该场景对应的领域概念、路由/接口、数据模型、Flutter/Admin 消费入口和现有测试，先做能力盘点：哪些可直接复用、哪些可通过配置组合、哪些确实缺失。不得重复造轮子或把未开放能力当作已交付。
 
 为真正缺失的能力形成 capability contract：角色与权限、用户旅程、状态机、输入输出、数据归属、API/WS、迁移兼容、失败恢复、观测和验收标准。客户输入不完整时列出阻塞问题并停在方案阶段；需求明确时按 orch-add-feature 的计划门禁执行，先写失败测试再实现最小差异。React 模块 public.ts、TypeScript、EntityId/TSID 精度、API client、TanStack Query/Zustand 和权限边界。
@@ -176,6 +178,8 @@ $brownfield-retrospective $react-patterns $react-testing $tdd-workflow $verifica
 任务：优化现有功能，重点用于新一代 AI 模型复审和改进旧 AI 模型生成的代码。
 
 先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、docs/module_map.md、后端 docs/api-contracts 与真实 API 契约、真实代码和测试。以当前模块 public.ts、实际路由、服务端授权和可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把页面、API adapter 或文档存在等同于功能已端到端交付。
+
+当前代码/测试定位锚点：src/modules/identity/、src/pages/users/、src/pages/admins/、src/pages/roles/、src/components/auth/；优先复用 UserListPage.test.tsx、AdminListPage.test.tsx、RolePermissionPage.test.tsx、auth.test.tsx。核验平台管理员与普通用户身份、角色权限矩阵、路由守卫和服务端授权。
 
 按 brownfield-retrospective 的 slice-first 方法，把范围限制在约 15 个文件或 2000 行以内。不要信任旧模型自评、注释或现有测试完整性；独立重建真实行为、调用链、数据流、权限边界、失败路径、并发/竞态、资源生命周期和跨端契约，建立改动前测试/性能/错误行为基线。
 
@@ -196,6 +200,8 @@ $test-collaboration $ai-regression-testing $react-testing $verification-loop
 任务：测试现有功能，独立验证旧 AI 模型生成的实现。
 
 先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、docs/module_map.md、后端 docs/api-contracts 与真实 API 契约、真实代码和测试。以当前模块 public.ts、实际路由、服务端授权和可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把页面、API adapter 或文档存在等同于功能已端到端交付。
+
+当前代码/测试定位锚点：src/modules/identity/、src/pages/users/、src/pages/admins/、src/pages/roles/、src/components/auth/；优先复用 UserListPage.test.tsx、AdminListPage.test.tsx、RolePermissionPage.test.tsx、auth.test.tsx。核验平台管理员与普通用户身份、角色权限矩阵、路由守卫和服务端授权。
 
 先不要修改业务实现。盘点该场景已有单元、集成、契约、E2E、平台/设备测试和 CI 门禁，建立“需求/不变量 → 测试资产或 TEST-ID → 命令 → 证据”矩阵。覆盖正常路径、权限拒绝、非法输入、边界值、重复请求、并发、超时、故障恢复、旧数据兼容和跨端行为。
 
@@ -221,6 +227,8 @@ $product-capability $orch-add-feature $react-patterns $tdd-workflow
 
 先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、docs/module_map.md、后端 docs/api-contracts 与真实 API 契约、真实代码和测试。以当前模块 public.ts、实际路由、服务端授权和可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把页面、API adapter 或文档存在等同于功能已端到端交付。
 
+当前代码/测试定位锚点：src/modules/channels/、groups/、moments/、social_graph/；src/pages/channels/、groups/、moments/；测试入口包括 ChannelAdminPage.test.tsx、GroupListPage.test.tsx、MomentListPage.test.tsx、social_graph/api/social_graph.test.ts。核验社区内容、群治理、频道订阅和关系数据的边界。
+
 读取该场景对应的领域概念、路由/接口、数据模型、Flutter/Admin 消费入口和现有测试，先做能力盘点：哪些可直接复用、哪些可通过配置组合、哪些确实缺失。不得重复造轮子或把未开放能力当作已交付。
 
 为真正缺失的能力形成 capability contract：角色与权限、用户旅程、状态机、输入输出、数据归属、API/WS、迁移兼容、失败恢复、观测和验收标准。客户输入不完整时列出阻塞问题并停在方案阶段；需求明确时按 orch-add-feature 的计划门禁执行，先写失败测试再实现最小差异。React 模块 public.ts、TypeScript、EntityId/TSID 精度、API client、TanStack Query/Zustand 和权限边界。
@@ -238,6 +246,8 @@ $brownfield-retrospective $react-patterns $react-testing $tdd-workflow $verifica
 任务：优化现有功能，重点用于新一代 AI 模型复审和改进旧 AI 模型生成的代码。
 
 先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、docs/module_map.md、后端 docs/api-contracts 与真实 API 契约、真实代码和测试。以当前模块 public.ts、实际路由、服务端授权和可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把页面、API adapter 或文档存在等同于功能已端到端交付。
+
+当前代码/测试定位锚点：src/modules/channels/、groups/、moments/、social_graph/；src/pages/channels/、groups/、moments/；测试入口包括 ChannelAdminPage.test.tsx、GroupListPage.test.tsx、MomentListPage.test.tsx、social_graph/api/social_graph.test.ts。核验社区内容、群治理、频道订阅和关系数据的边界。
 
 按 brownfield-retrospective 的 slice-first 方法，把范围限制在约 15 个文件或 2000 行以内。不要信任旧模型自评、注释或现有测试完整性；独立重建真实行为、调用链、数据流、权限边界、失败路径、并发/竞态、资源生命周期和跨端契约，建立改动前测试/性能/错误行为基线。
 
@@ -258,6 +268,8 @@ $test-collaboration $ai-regression-testing $react-testing $verification-loop
 任务：测试现有功能，独立验证旧 AI 模型生成的实现。
 
 先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、docs/module_map.md、后端 docs/api-contracts 与真实 API 契约、真实代码和测试。以当前模块 public.ts、实际路由、服务端授权和可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把页面、API adapter 或文档存在等同于功能已端到端交付。
+
+当前代码/测试定位锚点：src/modules/channels/、groups/、moments/、social_graph/；src/pages/channels/、groups/、moments/；测试入口包括 ChannelAdminPage.test.tsx、GroupListPage.test.tsx、MomentListPage.test.tsx、social_graph/api/social_graph.test.ts。核验社区内容、群治理、频道订阅和关系数据的边界。
 
 先不要修改业务实现。盘点该场景已有单元、集成、契约、E2E、平台/设备测试和 CI 门禁，建立“需求/不变量 → 测试资产或 TEST-ID → 命令 → 证据”矩阵。覆盖正常路径、权限拒绝、非法输入、边界值、重复请求、并发、超时、故障恢复、旧数据兼容和跨端行为。
 
@@ -283,6 +295,8 @@ $product-capability $orch-add-feature $react-patterns $tdd-workflow
 
 先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、docs/module_map.md、后端 docs/api-contracts 与真实 API 契约、真实代码和测试。以当前模块 public.ts、实际路由、服务端授权和可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把页面、API adapter 或文档存在等同于功能已端到端交付。
 
+当前代码/测试定位锚点：src/modules/enterprise_access/、enterprise_business/、enterprise_apps/、organization/；src/pages/workspaces/；测试入口包括 enterprise_business/api/offboarding.test.ts、enterprise_apps/api/contracts.test.ts、organization/api/createOrganization.test.ts、EnterpriseBusinessPage.orgWorkspace.test.tsx、WorkspaceDetailPage.test.tsx。不要自行把 Organization 推导为租户隔离边界。
+
 读取该场景对应的领域概念、路由/接口、数据模型、Flutter/Admin 消费入口和现有测试，先做能力盘点：哪些可直接复用、哪些可通过配置组合、哪些确实缺失。不得重复造轮子或把未开放能力当作已交付。
 
 为真正缺失的能力形成 capability contract：角色与权限、用户旅程、状态机、输入输出、数据归属、API/WS、迁移兼容、失败恢复、观测和验收标准。客户输入不完整时列出阻塞问题并停在方案阶段；需求明确时按 orch-add-feature 的计划门禁执行，先写失败测试再实现最小差异。React 模块 public.ts、TypeScript、EntityId/TSID 精度、API client、TanStack Query/Zustand 和权限边界。
@@ -300,6 +314,8 @@ $brownfield-retrospective $react-patterns $react-testing $tdd-workflow $verifica
 任务：优化现有功能，重点用于新一代 AI 模型复审和改进旧 AI 模型生成的代码。
 
 先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、docs/module_map.md、后端 docs/api-contracts 与真实 API 契约、真实代码和测试。以当前模块 public.ts、实际路由、服务端授权和可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把页面、API adapter 或文档存在等同于功能已端到端交付。
+
+当前代码/测试定位锚点：src/modules/enterprise_access/、enterprise_business/、enterprise_apps/、organization/；src/pages/workspaces/；测试入口包括 enterprise_business/api/offboarding.test.ts、enterprise_apps/api/contracts.test.ts、organization/api/createOrganization.test.ts、EnterpriseBusinessPage.orgWorkspace.test.tsx、WorkspaceDetailPage.test.tsx。不要自行把 Organization 推导为租户隔离边界。
 
 按 brownfield-retrospective 的 slice-first 方法，把范围限制在约 15 个文件或 2000 行以内。不要信任旧模型自评、注释或现有测试完整性；独立重建真实行为、调用链、数据流、权限边界、失败路径、并发/竞态、资源生命周期和跨端契约，建立改动前测试/性能/错误行为基线。
 
@@ -320,6 +336,8 @@ $test-collaboration $ai-regression-testing $react-testing $verification-loop
 任务：测试现有功能，独立验证旧 AI 模型生成的实现。
 
 先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、docs/module_map.md、后端 docs/api-contracts 与真实 API 契约、真实代码和测试。以当前模块 public.ts、实际路由、服务端授权和可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把页面、API adapter 或文档存在等同于功能已端到端交付。
+
+当前代码/测试定位锚点：src/modules/enterprise_access/、enterprise_business/、enterprise_apps/、organization/；src/pages/workspaces/；测试入口包括 enterprise_business/api/offboarding.test.ts、enterprise_apps/api/contracts.test.ts、organization/api/createOrganization.test.ts、EnterpriseBusinessPage.orgWorkspace.test.tsx、WorkspaceDetailPage.test.tsx。不要自行把 Organization 推导为租户隔离边界。
 
 先不要修改业务实现。盘点该场景已有单元、集成、契约、E2E、平台/设备测试和 CI 门禁，建立“需求/不变量 → 测试资产或 TEST-ID → 命令 → 证据”矩阵。覆盖正常路径、权限拒绝、非法输入、边界值、重复请求、并发、超时、故障恢复、旧数据兼容和跨端行为。
 
@@ -345,6 +363,8 @@ $product-capability $orch-add-feature $react-patterns $tdd-workflow
 
 先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、docs/module_map.md、后端 docs/api-contracts 与真实 API 契约、真实代码和测试。以当前模块 public.ts、实际路由、服务端授权和可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把页面、API adapter 或文档存在等同于功能已端到端交付。
 
+当前代码/测试定位锚点：src/modules/customer_service/、src/modules/customer_service/seat/、src/pages/customer-service/（以实际路由目录为准）；测试入口包括 platformSessions.test.ts、provisioning.test.ts、SeatWorkspacePage.test.tsx、workbenchApi.test.ts、sessionActions.test.tsx。重点核验坐席身份、组织范围、会话状态、SSE 与撤销。
+
 读取该场景对应的领域概念、路由/接口、数据模型、Flutter/Admin 消费入口和现有测试，先做能力盘点：哪些可直接复用、哪些可通过配置组合、哪些确实缺失。不得重复造轮子或把未开放能力当作已交付。
 
 为真正缺失的能力形成 capability contract：角色与权限、用户旅程、状态机、输入输出、数据归属、API/WS、迁移兼容、失败恢复、观测和验收标准。客户输入不完整时列出阻塞问题并停在方案阶段；需求明确时按 orch-add-feature 的计划门禁执行，先写失败测试再实现最小差异。React 模块 public.ts、TypeScript、EntityId/TSID 精度、API client、TanStack Query/Zustand 和权限边界。
@@ -362,6 +382,8 @@ $brownfield-retrospective $react-patterns $react-testing $tdd-workflow $verifica
 任务：优化现有功能，重点用于新一代 AI 模型复审和改进旧 AI 模型生成的代码。
 
 先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、docs/module_map.md、后端 docs/api-contracts 与真实 API 契约、真实代码和测试。以当前模块 public.ts、实际路由、服务端授权和可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把页面、API adapter 或文档存在等同于功能已端到端交付。
+
+当前代码/测试定位锚点：src/modules/customer_service/、src/modules/customer_service/seat/、src/pages/customer-service/（以实际路由目录为准）；测试入口包括 platformSessions.test.ts、provisioning.test.ts、SeatWorkspacePage.test.tsx、workbenchApi.test.ts、sessionActions.test.tsx。重点核验坐席身份、组织范围、会话状态、SSE 与撤销。
 
 按 brownfield-retrospective 的 slice-first 方法，把范围限制在约 15 个文件或 2000 行以内。不要信任旧模型自评、注释或现有测试完整性；独立重建真实行为、调用链、数据流、权限边界、失败路径、并发/竞态、资源生命周期和跨端契约，建立改动前测试/性能/错误行为基线。
 
@@ -382,6 +404,8 @@ $test-collaboration $ai-regression-testing $react-testing $verification-loop
 任务：测试现有功能，独立验证旧 AI 模型生成的实现。
 
 先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、docs/module_map.md、后端 docs/api-contracts 与真实 API 契约、真实代码和测试。以当前模块 public.ts、实际路由、服务端授权和可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把页面、API adapter 或文档存在等同于功能已端到端交付。
+
+当前代码/测试定位锚点：src/modules/customer_service/、src/modules/customer_service/seat/、src/pages/customer-service/（以实际路由目录为准）；测试入口包括 platformSessions.test.ts、provisioning.test.ts、SeatWorkspacePage.test.tsx、workbenchApi.test.ts、sessionActions.test.tsx。重点核验坐席身份、组织范围、会话状态、SSE 与撤销。
 
 先不要修改业务实现。盘点该场景已有单元、集成、契约、E2E、平台/设备测试和 CI 门禁，建立“需求/不变量 → 测试资产或 TEST-ID → 命令 → 证据”矩阵。覆盖正常路径、权限拒绝、非法输入、边界值、重复请求、并发、超时、故障恢复、旧数据兼容和跨端行为。
 
@@ -407,6 +431,8 @@ $product-capability $orch-add-feature $react-patterns $tdd-workflow
 
 先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、docs/module_map.md、后端 docs/api-contracts 与真实 API 契约、真实代码和测试。以当前模块 public.ts、实际路由、服务端授权和可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把页面、API adapter 或文档存在等同于功能已端到端交付。
 
+当前代码/测试定位锚点：src/modules/ai_agent/、agent-hub/、bots/、plugin_management/、src/pages/ai-hub/、mcp-governance/；测试入口包括 AiAgentListPage.test.tsx、AiRolesPage.test.tsx、KnowledgeConfigPage.test.tsx、bots/api/public.test.ts、plugin_management/api/plugins.test.ts。区分 Agent、Bot、MCP client/grant 与插件权限。
+
 读取该场景对应的领域概念、路由/接口、数据模型、Flutter/Admin 消费入口和现有测试，先做能力盘点：哪些可直接复用、哪些可通过配置组合、哪些确实缺失。不得重复造轮子或把未开放能力当作已交付。
 
 为真正缺失的能力形成 capability contract：角色与权限、用户旅程、状态机、输入输出、数据归属、API/WS、迁移兼容、失败恢复、观测和验收标准。客户输入不完整时列出阻塞问题并停在方案阶段；需求明确时按 orch-add-feature 的计划门禁执行，先写失败测试再实现最小差异。React 模块 public.ts、TypeScript、EntityId/TSID 精度、API client、TanStack Query/Zustand 和权限边界。
@@ -424,6 +450,8 @@ $brownfield-retrospective $react-patterns $react-testing $tdd-workflow $verifica
 任务：优化现有功能，重点用于新一代 AI 模型复审和改进旧 AI 模型生成的代码。
 
 先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、docs/module_map.md、后端 docs/api-contracts 与真实 API 契约、真实代码和测试。以当前模块 public.ts、实际路由、服务端授权和可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把页面、API adapter 或文档存在等同于功能已端到端交付。
+
+当前代码/测试定位锚点：src/modules/ai_agent/、agent-hub/、bots/、plugin_management/、src/pages/ai-hub/、mcp-governance/；测试入口包括 AiAgentListPage.test.tsx、AiRolesPage.test.tsx、KnowledgeConfigPage.test.tsx、bots/api/public.test.ts、plugin_management/api/plugins.test.ts。区分 Agent、Bot、MCP client/grant 与插件权限。
 
 按 brownfield-retrospective 的 slice-first 方法，把范围限制在约 15 个文件或 2000 行以内。不要信任旧模型自评、注释或现有测试完整性；独立重建真实行为、调用链、数据流、权限边界、失败路径、并发/竞态、资源生命周期和跨端契约，建立改动前测试/性能/错误行为基线。
 
@@ -444,6 +472,8 @@ $test-collaboration $ai-regression-testing $react-testing $verification-loop
 任务：测试现有功能，独立验证旧 AI 模型生成的实现。
 
 先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、docs/module_map.md、后端 docs/api-contracts 与真实 API 契约、真实代码和测试。以当前模块 public.ts、实际路由、服务端授权和可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把页面、API adapter 或文档存在等同于功能已端到端交付。
+
+当前代码/测试定位锚点：src/modules/ai_agent/、agent-hub/、bots/、plugin_management/、src/pages/ai-hub/、mcp-governance/；测试入口包括 AiAgentListPage.test.tsx、AiRolesPage.test.tsx、KnowledgeConfigPage.test.tsx、bots/api/public.test.ts、plugin_management/api/plugins.test.ts。区分 Agent、Bot、MCP client/grant 与插件权限。
 
 先不要修改业务实现。盘点该场景已有单元、集成、契约、E2E、平台/设备测试和 CI 门禁，建立“需求/不变量 → 测试资产或 TEST-ID → 命令 → 证据”矩阵。覆盖正常路径、权限拒绝、非法输入、边界值、重复请求、并发、超时、故障恢复、旧数据兼容和跨端行为。
 
@@ -469,6 +499,8 @@ $product-capability $orch-add-feature $react-patterns $tdd-workflow
 
 先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、docs/module_map.md、后端 docs/api-contracts 与真实 API 契约、真实代码和测试。以当前模块 public.ts、实际路由、服务端授权和可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把页面、API adapter 或文档存在等同于功能已端到端交付。
 
+当前代码/测试定位锚点：src/modules/finance/、src/pages/billing-plans/、billing-subscriptions/、billing-invoices/、payment-transactions/、recharge-orders/、finance-report/、wallets/、withdrawals/；测试入口包括 src/pages/pricing/PricingPage.test.tsx 和现有 finance API tests。核验金额精度、币种、订单/订阅状态、支付对账和只读报表边界。
+
 读取该场景对应的领域概念、路由/接口、数据模型、Flutter/Admin 消费入口和现有测试，先做能力盘点：哪些可直接复用、哪些可通过配置组合、哪些确实缺失。不得重复造轮子或把未开放能力当作已交付。
 
 为真正缺失的能力形成 capability contract：角色与权限、用户旅程、状态机、输入输出、数据归属、API/WS、迁移兼容、失败恢复、观测和验收标准。客户输入不完整时列出阻塞问题并停在方案阶段；需求明确时按 orch-add-feature 的计划门禁执行，先写失败测试再实现最小差异。React 模块 public.ts、TypeScript、EntityId/TSID 精度、API client、TanStack Query/Zustand 和权限边界。
@@ -486,6 +518,8 @@ $brownfield-retrospective $react-patterns $react-testing $tdd-workflow $verifica
 任务：优化现有功能，重点用于新一代 AI 模型复审和改进旧 AI 模型生成的代码。
 
 先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、docs/module_map.md、后端 docs/api-contracts 与真实 API 契约、真实代码和测试。以当前模块 public.ts、实际路由、服务端授权和可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把页面、API adapter 或文档存在等同于功能已端到端交付。
+
+当前代码/测试定位锚点：src/modules/finance/、src/pages/billing-plans/、billing-subscriptions/、billing-invoices/、payment-transactions/、recharge-orders/、finance-report/、wallets/、withdrawals/；测试入口包括 src/pages/pricing/PricingPage.test.tsx 和现有 finance API tests。核验金额精度、币种、订单/订阅状态、支付对账和只读报表边界。
 
 按 brownfield-retrospective 的 slice-first 方法，把范围限制在约 15 个文件或 2000 行以内。不要信任旧模型自评、注释或现有测试完整性；独立重建真实行为、调用链、数据流、权限边界、失败路径、并发/竞态、资源生命周期和跨端契约，建立改动前测试/性能/错误行为基线。
 
@@ -506,6 +540,8 @@ $test-collaboration $ai-regression-testing $react-testing $verification-loop
 任务：测试现有功能，独立验证旧 AI 模型生成的实现。
 
 先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、docs/module_map.md、后端 docs/api-contracts 与真实 API 契约、真实代码和测试。以当前模块 public.ts、实际路由、服务端授权和可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把页面、API adapter 或文档存在等同于功能已端到端交付。
+
+当前代码/测试定位锚点：src/modules/finance/、src/pages/billing-plans/、billing-subscriptions/、billing-invoices/、payment-transactions/、recharge-orders/、finance-report/、wallets/、withdrawals/；测试入口包括 src/pages/pricing/PricingPage.test.tsx 和现有 finance API tests。核验金额精度、币种、订单/订阅状态、支付对账和只读报表边界。
 
 先不要修改业务实现。盘点该场景已有单元、集成、契约、E2E、平台/设备测试和 CI 门禁，建立“需求/不变量 → 测试资产或 TEST-ID → 命令 → 证据”矩阵。覆盖正常路径、权限拒绝、非法输入、边界值、重复请求、并发、超时、故障恢复、旧数据兼容和跨端行为。
 
@@ -531,6 +567,8 @@ $product-capability $orch-add-feature $react-patterns $tdd-workflow
 
 先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、docs/module_map.md、后端 docs/api-contracts 与真实 API 契约、真实代码和测试。以当前模块 public.ts、实际路由、服务端授权和可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把页面、API adapter 或文档存在等同于功能已端到端交付。
 
+当前代码/测试定位锚点：src/modules/reports/、src/pages/content-moderation/、src/pages/reports/、src/pages/moments/；测试入口包括 AppealReviewPage.test.tsx、ContentReviewQueuePage.time.test.tsx、ReportCenterPage.test.tsx、ReportActionPanel.test.tsx、MomentReportPage.test.tsx。核验举报、审核、申诉的权限、状态机和操作审计。
+
 读取该场景对应的领域概念、路由/接口、数据模型、Flutter/Admin 消费入口和现有测试，先做能力盘点：哪些可直接复用、哪些可通过配置组合、哪些确实缺失。不得重复造轮子或把未开放能力当作已交付。
 
 为真正缺失的能力形成 capability contract：角色与权限、用户旅程、状态机、输入输出、数据归属、API/WS、迁移兼容、失败恢复、观测和验收标准。客户输入不完整时列出阻塞问题并停在方案阶段；需求明确时按 orch-add-feature 的计划门禁执行，先写失败测试再实现最小差异。React 模块 public.ts、TypeScript、EntityId/TSID 精度、API client、TanStack Query/Zustand 和权限边界。
@@ -548,6 +586,8 @@ $brownfield-retrospective $react-patterns $react-testing $tdd-workflow $verifica
 任务：优化现有功能，重点用于新一代 AI 模型复审和改进旧 AI 模型生成的代码。
 
 先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、docs/module_map.md、后端 docs/api-contracts 与真实 API 契约、真实代码和测试。以当前模块 public.ts、实际路由、服务端授权和可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把页面、API adapter 或文档存在等同于功能已端到端交付。
+
+当前代码/测试定位锚点：src/modules/reports/、src/pages/content-moderation/、src/pages/reports/、src/pages/moments/；测试入口包括 AppealReviewPage.test.tsx、ContentReviewQueuePage.time.test.tsx、ReportCenterPage.test.tsx、ReportActionPanel.test.tsx、MomentReportPage.test.tsx。核验举报、审核、申诉的权限、状态机和操作审计。
 
 按 brownfield-retrospective 的 slice-first 方法，把范围限制在约 15 个文件或 2000 行以内。不要信任旧模型自评、注释或现有测试完整性；独立重建真实行为、调用链、数据流、权限边界、失败路径、并发/竞态、资源生命周期和跨端契约，建立改动前测试/性能/错误行为基线。
 
@@ -568,6 +608,8 @@ $test-collaboration $ai-regression-testing $react-testing $verification-loop
 任务：测试现有功能，独立验证旧 AI 模型生成的实现。
 
 先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、docs/module_map.md、后端 docs/api-contracts 与真实 API 契约、真实代码和测试。以当前模块 public.ts、实际路由、服务端授权和可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把页面、API adapter 或文档存在等同于功能已端到端交付。
+
+当前代码/测试定位锚点：src/modules/reports/、src/pages/content-moderation/、src/pages/reports/、src/pages/moments/；测试入口包括 AppealReviewPage.test.tsx、ContentReviewQueuePage.time.test.tsx、ReportCenterPage.test.tsx、ReportActionPanel.test.tsx、MomentReportPage.test.tsx。核验举报、审核、申诉的权限、状态机和操作审计。
 
 先不要修改业务实现。盘点该场景已有单元、集成、契约、E2E、平台/设备测试和 CI 门禁，建立“需求/不变量 → 测试资产或 TEST-ID → 命令 → 证据”矩阵。覆盖正常路径、权限拒绝、非法输入、边界值、重复请求、并发、超时、故障恢复、旧数据兼容和跨端行为。
 
@@ -593,6 +635,8 @@ $product-capability $orch-add-feature $react-patterns $tdd-workflow
 
 先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、docs/module_map.md、后端 docs/api-contracts 与真实 API 契约、真实代码和测试。以当前模块 public.ts、实际路由、服务端授权和可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把页面、API adapter 或文档存在等同于功能已端到端交付。
 
+当前代码/测试定位锚点：src/pages/announcements/、src/pages/feedback/、src/pages/analytics/、src/modules/ops_governance/api/feedback.ts；测试入口包括 AnnouncementListPage.test.tsx、AnnouncementFormDialog.test.tsx、FeedbackListPage.test.tsx、AnalyticsPage.test.tsx、feedbackPureFunctions.test.ts。区分公告发布、用户反馈、聚合指标与审计日志。
+
 读取该场景对应的领域概念、路由/接口、数据模型、Flutter/Admin 消费入口和现有测试，先做能力盘点：哪些可直接复用、哪些可通过配置组合、哪些确实缺失。不得重复造轮子或把未开放能力当作已交付。
 
 为真正缺失的能力形成 capability contract：角色与权限、用户旅程、状态机、输入输出、数据归属、API/WS、迁移兼容、失败恢复、观测和验收标准。客户输入不完整时列出阻塞问题并停在方案阶段；需求明确时按 orch-add-feature 的计划门禁执行，先写失败测试再实现最小差异。React 模块 public.ts、TypeScript、EntityId/TSID 精度、API client、TanStack Query/Zustand 和权限边界。
@@ -610,6 +654,8 @@ $brownfield-retrospective $react-patterns $react-testing $tdd-workflow $verifica
 任务：优化现有功能，重点用于新一代 AI 模型复审和改进旧 AI 模型生成的代码。
 
 先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、docs/module_map.md、后端 docs/api-contracts 与真实 API 契约、真实代码和测试。以当前模块 public.ts、实际路由、服务端授权和可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把页面、API adapter 或文档存在等同于功能已端到端交付。
+
+当前代码/测试定位锚点：src/pages/announcements/、src/pages/feedback/、src/pages/analytics/、src/modules/ops_governance/api/feedback.ts；测试入口包括 AnnouncementListPage.test.tsx、AnnouncementFormDialog.test.tsx、FeedbackListPage.test.tsx、AnalyticsPage.test.tsx、feedbackPureFunctions.test.ts。区分公告发布、用户反馈、聚合指标与审计日志。
 
 按 brownfield-retrospective 的 slice-first 方法，把范围限制在约 15 个文件或 2000 行以内。不要信任旧模型自评、注释或现有测试完整性；独立重建真实行为、调用链、数据流、权限边界、失败路径、并发/竞态、资源生命周期和跨端契约，建立改动前测试/性能/错误行为基线。
 
@@ -630,6 +676,8 @@ $test-collaboration $ai-regression-testing $react-testing $verification-loop
 任务：测试现有功能，独立验证旧 AI 模型生成的实现。
 
 先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、docs/module_map.md、后端 docs/api-contracts 与真实 API 契约、真实代码和测试。以当前模块 public.ts、实际路由、服务端授权和可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把页面、API adapter 或文档存在等同于功能已端到端交付。
+
+当前代码/测试定位锚点：src/pages/announcements/、src/pages/feedback/、src/pages/analytics/、src/modules/ops_governance/api/feedback.ts；测试入口包括 AnnouncementListPage.test.tsx、AnnouncementFormDialog.test.tsx、FeedbackListPage.test.tsx、AnalyticsPage.test.tsx、feedbackPureFunctions.test.ts。区分公告发布、用户反馈、聚合指标与审计日志。
 
 先不要修改业务实现。盘点该场景已有单元、集成、契约、E2E、平台/设备测试和 CI 门禁，建立“需求/不变量 → 测试资产或 TEST-ID → 命令 → 证据”矩阵。覆盖正常路径、权限拒绝、非法输入、边界值、重复请求、并发、超时、故障恢复、旧数据兼容和跨端行为。
 
@@ -655,6 +703,8 @@ $product-capability $orch-add-feature $react-patterns $tdd-workflow
 
 先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、docs/module_map.md、后端 docs/api-contracts 与真实 API 契约、真实代码和测试。以当前模块 public.ts、实际路由、服务端授权和可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把页面、API adapter 或文档存在等同于功能已端到端交付。
 
+当前代码/测试定位锚点：src/modules/plugin_management/、enterprise_apps/、enterprise_access/、src/pages/mcp-governance/、src/pages/settings/SSOConfigPage.tsx；测试入口包括 plugin_management/api/plugins.test.ts、enterprise_apps/api/contracts.test.ts、secretOnetime.test.ts、enterprise_access/preset.test.ts、SSOConfigPage.test.tsx。核验插件授权、企业应用凭据、一次性密钥、SSO state/nonce 与 MCP grant 生命周期。
+
 读取该场景对应的领域概念、路由/接口、数据模型、Flutter/Admin 消费入口和现有测试，先做能力盘点：哪些可直接复用、哪些可通过配置组合、哪些确实缺失。不得重复造轮子或把未开放能力当作已交付。
 
 为真正缺失的能力形成 capability contract：角色与权限、用户旅程、状态机、输入输出、数据归属、API/WS、迁移兼容、失败恢复、观测和验收标准。客户输入不完整时列出阻塞问题并停在方案阶段；需求明确时按 orch-add-feature 的计划门禁执行，先写失败测试再实现最小差异。React 模块 public.ts、TypeScript、EntityId/TSID 精度、API client、TanStack Query/Zustand 和权限边界。
@@ -672,6 +722,8 @@ $brownfield-retrospective $react-patterns $react-testing $tdd-workflow $verifica
 任务：优化现有功能，重点用于新一代 AI 模型复审和改进旧 AI 模型生成的代码。
 
 先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、docs/module_map.md、后端 docs/api-contracts 与真实 API 契约、真实代码和测试。以当前模块 public.ts、实际路由、服务端授权和可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把页面、API adapter 或文档存在等同于功能已端到端交付。
+
+当前代码/测试定位锚点：src/modules/plugin_management/、enterprise_apps/、enterprise_access/、src/pages/mcp-governance/、src/pages/settings/SSOConfigPage.tsx；测试入口包括 plugin_management/api/plugins.test.ts、enterprise_apps/api/contracts.test.ts、secretOnetime.test.ts、enterprise_access/preset.test.ts、SSOConfigPage.test.tsx。核验插件授权、企业应用凭据、一次性密钥、SSO state/nonce 与 MCP grant 生命周期。
 
 按 brownfield-retrospective 的 slice-first 方法，把范围限制在约 15 个文件或 2000 行以内。不要信任旧模型自评、注释或现有测试完整性；独立重建真实行为、调用链、数据流、权限边界、失败路径、并发/竞态、资源生命周期和跨端契约，建立改动前测试/性能/错误行为基线。
 
@@ -692,6 +744,8 @@ $test-collaboration $ai-regression-testing $react-testing $verification-loop
 任务：测试现有功能，独立验证旧 AI 模型生成的实现。
 
 先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、docs/module_map.md、后端 docs/api-contracts 与真实 API 契约、真实代码和测试。以当前模块 public.ts、实际路由、服务端授权和可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把页面、API adapter 或文档存在等同于功能已端到端交付。
+
+当前代码/测试定位锚点：src/modules/plugin_management/、enterprise_apps/、enterprise_access/、src/pages/mcp-governance/、src/pages/settings/SSOConfigPage.tsx；测试入口包括 plugin_management/api/plugins.test.ts、enterprise_apps/api/contracts.test.ts、secretOnetime.test.ts、enterprise_access/preset.test.ts、SSOConfigPage.test.tsx。核验插件授权、企业应用凭据、一次性密钥、SSO state/nonce 与 MCP grant 生命周期。
 
 先不要修改业务实现。盘点该场景已有单元、集成、契约、E2E、平台/设备测试和 CI 门禁，建立“需求/不变量 → 测试资产或 TEST-ID → 命令 → 证据”矩阵。覆盖正常路径、权限拒绝、非法输入、边界值、重复请求、并发、超时、故障恢复、旧数据兼容和跨端行为。
 
