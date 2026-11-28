@@ -19,6 +19,7 @@ import '../../../test/setupDom'
 import { afterAll, afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, waitFor, type RenderResult } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { CsProvisioningWizardPage } from '../index'
 import { useAuthStore } from '@/stores/authStore'
@@ -185,8 +186,14 @@ function waitForUi<T>(callback: () => T): Promise<T> {
   return waitFor(callback, { timeout: UI_WAIT_TIMEOUT_MS })
 }
 
-function changeInput(view: RenderResult, testId: string, value: string): void {
-  fireEvent.change(inputByTestId(view, testId), { target: { value } })
+async function fillInput(view: RenderResult, testId: string, value: string): Promise<void> {
+  const element = inputByTestId(view, testId)
+  // Use browser-like keyboard input for React-controlled fields. A bare change event
+  // did not consistently update the controlled value in Bun/JSDOM (A04/A05 regression).
+  const user = userEvent.setup()
+  await user.clear(element)
+  await user.type(element, value)
+  await waitForUi(() => expect(element.value).toBe(value))
 }
 
 async function walkToInstallationStep(postCalls: Array<{ url: string; body: unknown }>): Promise<RenderResult> {
@@ -309,8 +316,8 @@ describe('CsProvisioningWizardPage（unit 层替身）', () => {
 
     // 进入 Widget installation 步骤；等待 provisioning onSuccess 切换步骤完成。
     await waitForUi(() => inputByTestId(view, 'cs-provision-install-name'))
-    changeInput(view, 'cs-provision-install-name', '商城在线客服')
-    changeInput(view, 'cs-provision-install-origins', 'https://shop.example.com')
+    await fillInput(view, 'cs-provision-install-name', '商城在线客服')
+    await fillInput(view, 'cs-provision-install-origins', 'https://shop.example.com')
     const createButton = view.getByTestId('cs-provision-install-submit') as HTMLButtonElement
     await waitForUi(() => expect(createButton.disabled).toBe(false))
     fireEvent.click(createButton)
@@ -324,7 +331,7 @@ describe('CsProvisioningWizardPage（unit 层替身）', () => {
 
     // A05：snippet 只含 public widget id；origin 只在 loader src；无租户参数/secret
     await waitForUi(() => inputByTestId(view, 'cs-provision-widget-origin'))
-    changeInput(view, 'cs-provision-widget-origin', 'https://widget.example.com')
+    await fillInput(view, 'cs-provision-widget-origin', 'https://widget.example.com')
     const snippet = await waitForUi(() => inputByTestId(view, 'cs-provision-snippet')) as HTMLTextAreaElement
     expect(snippet.value).toBe(
       '<script async src="https://widget.example.com/loader.js" data-widget-id="wgt_pub_demo1"></script>'
@@ -400,11 +407,13 @@ describe('CsProvisioningWizardPage（unit 层替身）', () => {
     })
 
     const view = await walkToInstallationStep([])
-    changeInput(view, 'cs-provision-install-name', '商城在线客服')
-    changeInput(view, 'cs-provision-install-origins', 'https://shop.example.com')
-    fireEvent.click(view.getByTestId('cs-provision-install-submit'))
+    await fillInput(view, 'cs-provision-install-name', '商城在线客服')
+    await fillInput(view, 'cs-provision-install-origins', 'https://shop.example.com')
+    const createButton = view.getByTestId('cs-provision-install-submit') as HTMLButtonElement
+    await waitForUi(() => expect(createButton.disabled).toBe(false))
+    fireEvent.click(createButton)
     await waitForUi(() => inputByTestId(view, 'cs-provision-widget-origin'))
-    changeInput(view, 'cs-provision-widget-origin', 'https://widget.example.com')
+    await fillInput(view, 'cs-provision-widget-origin', 'https://widget.example.com')
     const copyButton = (await waitForUi(() => view.getByTestId('cs-provision-copy'))) as HTMLButtonElement
     await waitForUi(() => expect(copyButton.disabled).toBe(false))
     fireEvent.click(copyButton)
@@ -448,8 +457,8 @@ describe('CsProvisioningWizardPage（unit 层替身）', () => {
 
   it('A04：非法 origin（通配/路径）逐个拒绝并阻断创建', async () => {
     const view = await walkToInstallationStep([])
-    changeInput(view, 'cs-provision-install-name', '商城在线客服')
-    changeInput(
+    await fillInput(view, 'cs-provision-install-name', '商城在线客服')
+    await fillInput(
       view,
       'cs-provision-install-origins',
       'https://shop.example.com,https://*.evil.com,https://bad.example.com/path'
