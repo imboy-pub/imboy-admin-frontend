@@ -383,7 +383,7 @@ $brownfield-retrospective $react-patterns $react-testing $tdd-workflow $verifica
 
 先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、docs/module_map.md、后端 docs/api-contracts 与真实 API 契约、真实代码和测试。以当前模块 public.ts、实际路由、服务端授权和可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把页面、API adapter 或文档存在等同于功能已端到端交付。
 
-当前代码/测试定位锚点：src/modules/customer_service/、src/modules/customer_service/seat/、src/pages/customer-service/（以实际路由目录为准）；测试入口包括 platformSessions.test.ts、provisioning.test.ts、SeatWorkspacePage.test.tsx、workbenchApi.test.ts、sessionActions.test.tsx。重点核验坐席身份、组织范围、会话状态、SSE 与撤销。
+当前代码/测试定位锚点：src/modules/customer_service/、src/modules/customer_service/seat/、src/modules/customer_service/pages/；测试入口包括 platformSessions.test.ts、provisioning.test.ts、SeatWorkspacePage.test.tsx、workbenchApi.test.ts、sessionActions.test.tsx。重点核验坐席身份、组织范围、会话状态、SSE 与撤销。
 
 按 brownfield-retrospective 的 slice-first 方法，把范围限制在约 15 个文件或 2000 行以内。不要信任旧模型自评、注释或现有测试完整性；独立重建真实行为、调用链、数据流、权限边界、失败路径、并发/竞态、资源生命周期和跨端契约，建立改动前测试/性能/错误行为基线。
 
@@ -405,7 +405,7 @@ $test-collaboration $ai-regression-testing $react-testing $verification-loop
 
 先核对当前仓库 HEAD、工作区状态、AGENTS.md/CLAUDE.md、docs/module_map.md、后端 docs/api-contracts 与真实 API 契约、真实代码和测试。以当前模块 public.ts、实际路由、服务端授权和可执行证据为准，标记 CURRENT、TARGET、LOCKED、UNKNOWN、NOT_VERIFIED；不能把页面、API adapter 或文档存在等同于功能已端到端交付。
 
-当前代码/测试定位锚点：src/modules/customer_service/、src/modules/customer_service/seat/、src/pages/customer-service/（以实际路由目录为准）；测试入口包括 platformSessions.test.ts、provisioning.test.ts、SeatWorkspacePage.test.tsx、workbenchApi.test.ts、sessionActions.test.tsx。重点核验坐席身份、组织范围、会话状态、SSE 与撤销。
+当前代码/测试定位锚点：src/modules/customer_service/、src/modules/customer_service/seat/、src/modules/customer_service/pages/；测试入口包括 platformSessions.test.ts、provisioning.test.ts、SeatWorkspacePage.test.tsx、workbenchApi.test.ts、sessionActions.test.tsx。重点核验坐席身份、组织范围、会话状态、SSE 与撤销。
 
 先不要修改业务实现。盘点该场景已有单元、集成、契约、E2E、平台/设备测试和 CI 门禁，建立“需求/不变量 → 测试资产或 TEST-ID → 命令 → 证据”矩阵。覆盖正常路径、权限拒绝、非法输入、边界值、重复请求、并发、超时、故障恢复、旧数据兼容和跨端行为。
 
