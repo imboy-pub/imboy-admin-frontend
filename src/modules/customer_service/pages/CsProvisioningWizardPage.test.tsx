@@ -216,8 +216,10 @@ async function walkToInstallationStep(postCalls: Array<{ url: string; body: unkn
 describe('CsProvisioningWizardPage（unit 层替身）', () => {
   const originalGet = mutableClient.get
   const originalPost = mutableClient.post
+  let originalClipboardDescriptor: PropertyDescriptor | undefined
 
   beforeEach(() => {
+    originalClipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
     // useOrgWorkspaceScope reads window.location.search directly; MemoryRouter does not reset it.
     window.history.replaceState(null, '', '/')
     spyOn(console, 'warn').mockImplementation(() => {})
@@ -255,6 +257,12 @@ describe('CsProvisioningWizardPage（unit 层替身）', () => {
     document.body.innerHTML = ''
     mutableClient.get = originalGet
     mutableClient.post = originalPost
+    if (originalClipboardDescriptor) {
+      Object.defineProperty(navigator, 'clipboard', originalClipboardDescriptor)
+    } else {
+      Reflect.deleteProperty(navigator, 'clipboard')
+    }
+    originalClipboardDescriptor = undefined
   })
 
   it('A01+A03：选择器主流程完成自举，POST 落平台面，审计五键可见，全程无裸 TSID 输入', async () => {
@@ -401,10 +409,6 @@ describe('CsProvisioningWizardPage（unit 层替身）', () => {
   it('A05：复制按钮把 snippet 写入剪贴板（无 secret）', async () => {
     let copied = ''
     const navigatorWithClipboard = globalThis.navigator as { clipboard?: { writeText: (_text: string) => Promise<void> } }
-    Object.defineProperty(navigatorWithClipboard, 'clipboard', {
-      value: { writeText: async (text: string) => { copied = text } },
-      configurable: true,
-    })
 
     const view = await walkToInstallationStep([])
     await fillInput(view, 'cs-provision-install-name', '商城在线客服')
@@ -416,6 +420,13 @@ describe('CsProvisioningWizardPage（unit 层替身）', () => {
     await fillInput(view, 'cs-provision-widget-origin', 'https://widget.example.com')
     const copyButton = (await waitForUi(() => view.getByTestId('cs-provision-copy'))) as HTMLButtonElement
     await waitForUi(() => expect(copyButton.disabled).toBe(false))
+
+    // userEvent.setup() installs its own clipboard stub. Install the test spy only
+    // after all userEvent input has finished, otherwise setup() overwrites this spy.
+    Object.defineProperty(navigatorWithClipboard, 'clipboard', {
+      value: { writeText: async (text: string) => { copied = text } },
+      configurable: true,
+    })
     fireEvent.click(copyButton)
     await waitForUi(() =>
       expect(copied).toBe(
