@@ -769,7 +769,7 @@ $product-capability $orch-add-feature $react-patterns $tdd-workflow
 
 任务：为该场景新增功能。
 
-先核对当前仓库 HEAD、工作区状态、AGENTS.md、docs/module_map.md、后端 docs/api-contracts/message_api_contract.md 和当前 API 契约。优先从 src/pages/messages/MessageListPage.tsx、src/modules/messages/api/index.ts、src/modules/messages/api/public.ts、src/pages/messages/MessageListPage.test.tsx、src/modules/messages/api/public.test.ts 开始；跨仓核对后端 src/adm/adm_message_handler.erl、test/adm/adm_message_handler_tests.erl 和消息访问策略。路径仅为当前定位锚点，执行时重新核对 HEAD。
+先核对当前仓库 HEAD、工作区状态、AGENTS.md、docs/module_map.md、Backend 仓 docs/api-contracts/message_api_contract.md 和当前 API 契约。优先从 src/pages/messages/MessageListPage.tsx、src/modules/messages/api/index.ts、src/modules/messages/api/public.ts、src/pages/messages/MessageListPage.test.tsx、src/modules/messages/api/public.test.ts 开始；跨仓核对后端 src/adm/adm_message_handler.erl、test/adm/adm_message_handler_tests.erl 和消息访问策略。路径仅为当前定位锚点，执行时重新核对 HEAD。
 
 先盘点现有检索字段、分页、详情、筛选、权限和审计能力，再定义缺失能力的 capability contract：可检索主体与范围、会话类型、时间边界、分页游标、排序、字段脱敏、角色权限、审计事件、错误语义和数据保留。TSID 全程使用 EntityId 字符串语义，禁止 Number/parseInt。E2EE 内容不得假设服务端或 Admin 可解密；不得添加私钥、密钥或绕过端到端加密的明文读取通道。所有权限必须由后端执行，前端仅呈现授权结果。
 
