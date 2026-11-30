@@ -2,7 +2,7 @@
 #
 # 与 admin-e2e.yml（纯 mock PR 门）互补：本 workflow 在 CI 内自举真实 imboy
 # 后端（PG18 + beam），跑走真实登录（loginAsAdmin → /api/adm/* 经 vite proxy
-# 打真后端）的 42 个混合池 spec。schedule 触发不挡 PR；红了=当晚去看。
+# 打真后端）的混合池 spec（现 37 支，2026-11-30 起；5 支 agent_hub 组装归属移出）。schedule 触发不挡 PR；红了=当晚去看。
 #
 # 后端点火配方与 imboy 仓 nightly.yml rest-ct 同源：
 #   PG：docker/pg18_Dockerfile → imboy-pg18:ci（本仓独立 gha cache scope）
@@ -22,7 +22,7 @@ on:
   workflow_dispatch:
     inputs:
       spec_filter:
-        description: '可选：仅跑匹配的 spec（空=全量混合池 42 支）'
+        description: '可选：仅跑匹配的 spec（空=全量混合池 37 支）'
         required: false
         default: ''
 
@@ -219,7 +219,7 @@ jobs:
       # 的 envied 生成器惯例，误移植）——mock 门 admin-e2e.yml 也从不生成 env 文件；
       # 真实登录凭据直接经下方 Run hybrid pool 的 step env 提供。
 
-      - name: Run hybrid pool (42 specs, real login)
+      - name: Run hybrid pool (37 specs, real login)
         env:
           IMBOY_ADMIN_E2E_ACCOUNT: ${{ env.IMBOY_ADMIN_E2E_ACCOUNT }}
           IMBOY_ADMIN_E2E_PASSWORD: ${{ env.IMBOY_ADMIN_E2E_PASSWORD }}
@@ -227,13 +227,16 @@ jobs:
           SPEC_FILTER: ${{ inputs.spec_filter }}
         run: |
           set -euo pipefail
+          # 2026-11-30 属主拍板：以下 5 spec 移出本清单（原 42→37）——
+          # ai-agent-manage/ai-agent-onboarding/ai-agent-role-inheritance/ai-roles
+          # （页面 /ai-agents→特性 agent_hub）与 bot-manage（/bots→bot_webhook）
+          # 属 **agent_hub 产品组装**，而本仓提交态前端产物 productFeatures.ts
+          # =广州一期组装（compiledProductFeatures 编译期常量不含这两特性，
+          # FeatureRoute 无条件判"功能未开启"，后端配置无法影响）——在当前组装下
+          # 恒红，非缺陷。归属 agent_hub 组装车道，待该组装的测试环境建立后启用。
           SPECS=$(cat <<'LIST'
-          tests/e2e/ai-agent-manage.spec.ts
-          tests/e2e/ai-agent-onboarding.spec.ts
           tests/e2e/admin-organization-governance.spec.ts
           tests/e2e/admin-rbac.spec.ts
-          tests/e2e/ai-agent-role-inheritance.spec.ts
-          tests/e2e/ai-roles.spec.ts
           tests/e2e/auto_test_avatar_preview.spec.ts
           tests/e2e/auto_test_p10_inventory.spec.ts
           tests/e2e/auto_test_extra.spec.ts
@@ -246,7 +249,6 @@ jobs:
           tests/e2e/auto_test_p7_errorstates.spec.ts
           tests/e2e/auto_test_round.spec.ts
           tests/e2e/auto_test_writeops.spec.ts
-          tests/e2e/bot-manage.spec.ts
           tests/e2e/closure-new-pages.spec.ts
           tests/e2e/channel-messages.spec.ts
           tests/e2e/customer-service.spec.ts
@@ -283,7 +285,7 @@ jobs:
         run: |
           {
             echo '### admin nightly hybrid (real backend)'
-            echo '- 混合池 42 spec × 真实登录 × 真实后端（IMBOYENV=test 自举）。'
+            echo '- 混合池 37 spec × 真实登录 × 真实后端（IMBOYENV=test 自举）。'
             echo '- 本 workflow 为夜间信号源，不构成 PR 门。'
             echo '- 红了：先看 Playwright HTML report artifact，区分环境噪声与真缺陷。'
           } >> "$GITHUB_STEP_SUMMARY"
