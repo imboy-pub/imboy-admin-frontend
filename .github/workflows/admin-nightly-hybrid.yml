@@ -204,8 +204,9 @@ jobs:
       - name: Install Playwright browsers
         run: bunx playwright install --with-deps chromium
 
-      - name: Generate CI env files (dummy values)
-        run: bash .github/scripts/ci_gen_env.sh
+      # 六轮 dispatch 实证：admin 仓无 .github/scripts/ci_gen_env.sh（那是 imboyapp
+      # 的 envied 生成器惯例，误移植）——mock 门 admin-e2e.yml 也从不生成 env 文件；
+      # 真实登录凭据直接经下方 Run hybrid pool 的 step env 提供。
 
       - name: Run hybrid pool (42 specs, real login)
         env:
