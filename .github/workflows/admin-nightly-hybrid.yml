@@ -169,6 +169,12 @@ jobs:
           # 单节点 CI 不设此值会永卡 cache_sync recovering → healthz 恒 503
           # （imboy_env.erl:332 官方覆盖口，'[]'=显式单节点，空串无效）。
           IMBOY_CLUSTER_NODES: '[]'
+          # 八轮 dispatch trace 实证：全部流量经 vite proxy=单源 IP，
+          # dashboard 一次装载十余请求 × worker 并行，秒超 api_per_ip=60/min
+          # → rbac/stats 全面 429 → fixture 登录判据(仪表盘 heading)超时连坐
+          # （imboy_env.erl:422 官方放宽口，只抬阈值不弱化生产——生产不设此值）。
+          IMBOY_THROTTLE_API_PER_IP: '6000'
+          IMBOY_THROTTLE_PASSPORT_PER_IP: '100'
         run: |
           set -euo pipefail
           export IMBOYENV=test HTTP_PORT=9800
