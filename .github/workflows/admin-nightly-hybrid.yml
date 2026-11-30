@@ -140,10 +140,15 @@ jobs:
           set -euo pipefail
           # 首轮 dispatch 实证两坑：escript 不按 -pa 解析（把目录当脚本读，exit 127）
           # 且 elib_password:hash/1 不存在（导出面是 generate/verify）。
-          # 用 erl + generate/2（hmac_sha512 变体，纯 crypto 零 config 依赖，
-          # 产物经 adm_passport_logic 的 verify/2 首分支闭环）。
+          # 用 erl + generate/2（hmac_sha512 变体，纯 crypto 零 config 依赖）。
+          # 七轮 dispatch 实证（8 测试全 toHaveURL failed）：登录契约=前端发
+          # md5(password) hex（passwordCrypto.ts:80 后端契约注释），handler 验证
+          # verify(md5hex, stored)——种子必须存 generate(md5hex(明文))，
+          # 存 generate(明文) 则登录候选永 mismatch。小写 hex 对齐 js-md5。
           HASH=$(erl -pa "$PWD/ebin" -pa "$PWD"/deps/*/ebin -noshell -eval '
-            H = elib_password:generate(list_to_binary(os:getenv("NIGHTLY_PASSWD")), hmac_sha512),
+            Plain = list_to_binary(os:getenv("NIGHTLY_PASSWD")),
+            Md5Hex = binary:encode_hex(crypto:hash(md5, Plain), lowercase),
+            H = elib_password:generate(Md5Hex, hmac_sha512),
             io:format("~s", [H]),
             halt(0).
           ')
