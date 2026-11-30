@@ -144,10 +144,14 @@ jobs:
             io:format("~s", [H]),
             halt(0).
           ')
+          # 三轮 dispatch 实证：role_id 是 bigint[]（DDL 00000001_foundation:3492），
+          # '[1]' 文本字面量必炸（malformed array literal）——数组字面量 '{1}'；
+          # id bigint 无 DEFAULT 无 sequence，须显式给（999999001 远低于 TSID 量级，
+          # 免碰撞）；ON CONFLICT 依赖 uk_adm_account 唯一索引（foundation:3524，已核）。
           docker exec imboy_pg_nightly psql -U imboy_user -d imboy_v1 -c \
-            "INSERT INTO public.adm_user(account,password,role_id,status) \
-             VALUES('nightly-admin','$HASH','[1]',1) \
-             ON CONFLICT (account) DO UPDATE SET password=EXCLUDED.password, status=1"
+            "INSERT INTO public.adm_user(id,account,password,role_id,status) \
+             VALUES(999999001,'nightly-admin','$HASH','{1}',1) \
+             ON CONFLICT (account) DO UPDATE SET password=EXCLUDED.password, status=1, role_id='{1}'"
           echo "seed done"
 
       - name: Boot backend (9800) and wait for health
