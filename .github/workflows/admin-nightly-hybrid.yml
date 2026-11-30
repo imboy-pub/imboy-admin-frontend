@@ -74,9 +74,17 @@ jobs:
       - name: Generate synthetic credentials (runtime-random, job-ephemeral)
         run: |
           set -euo pipefail
-          echo "IMBOY_PG_PASSWORD=pg-$(head -c 12 /dev/urandom | base64 | tr '+/' '-_')" >> "$GITHUB_ENV"
-          echo "IMBOY_ADMIN_E2E_ACCOUNT=nightly-admin" >> "$GITHUB_ENV"
-          echo "IMBOY_ADMIN_E2E_PASSWORD=e2e-$(head -c 12 /dev/urandom | base64 | tr '+/' '-_')" >> "$GITHUB_ENV"
+          # GITHUB_ENV 值不被 GitHub 掩码（只有 repo secrets 才掩码），
+          # 首轮 dispatch 已实证 env dump 会把凭据打进公开日志——先 add-mask 再入 env。
+          PG_PASS="pg-$(head -c 12 /dev/urandom | base64 | tr '+/' '-_')"
+          E2E_PASS="e2e-$(head -c 12 /dev/urandom | base64 | tr '+/' '-_')"
+          echo "::add-mask::$PG_PASS"
+          echo "::add-mask::$E2E_PASS"
+          {
+            echo "IMBOY_PG_PASSWORD=$PG_PASS"
+            echo "IMBOY_ADMIN_E2E_ACCOUNT=nightly-admin"
+            echo "IMBOY_ADMIN_E2E_PASSWORD=$E2E_PASS"
+          } >> "$GITHUB_ENV"
 
       - name: Run PG container (4323)
         run: |
@@ -105,8 +113,12 @@ jobs:
           NIGHTLY_PASSWD: ${{ env.IMBOY_ADMIN_E2E_PASSWORD }}
         run: |
           set -euo pipefail
-          HASH=$(escript -pa "$PWD/ebin" -pa "$PWD"/deps/*/ebin -eval '
-            {ok, H} = elib_password:hash(list_to_binary(os:getenv("NIGHTLY_PASSWD"))),
+          # 首轮 dispatch 实证两坑：escript 不按 -pa 解析（把目录当脚本读，exit 127）
+          # 且 elib_password:hash/1 不存在（导出面是 generate/verify）。
+          # 用 erl + generate/2（hmac_sha512 变体，纯 crypto 零 config 依赖，
+          # 产物经 adm_passport_logic 的 verify/2 首分支闭环）。
+          HASH=$(erl -pa "$PWD/ebin" -pa "$PWD"/deps/*/ebin -noshell -eval '
+            H = elib_password:generate(list_to_binary(os:getenv("NIGHTLY_PASSWD")), hmac_sha512),
             io:format("~s", [H]),
             halt(0).
           ')
