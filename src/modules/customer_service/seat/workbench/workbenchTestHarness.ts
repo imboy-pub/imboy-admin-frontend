@@ -568,9 +568,10 @@ export class SeatFakeBackend {
       return ok(`{"asset_id":${row.assetId},"status":"active"}`)
     }
     if (path === `/api/v1/seat/cs/organizations/${ORG}/transfer-targets`) return ok(TRANSFER_TARGETS_TEXT)
-    // CS-WEB-01：真实 enterprise content 端点（imboy_router.erl:1803）：
-    // GET /api/v1/seat/enterprise/organizations/:org_id/assets/:id/content。
-    // 成功 = 原始字节流（application/octet-stream，非信封）；错误 = HTTP 状态。
+    // CS-WEB-01 V3 下载直连（B01 §1/§3 + GAP-1）：真实 enterprise content 端点
+    // GET /api/v1/seat/enterprise/organizations/:org_id/assets/:id/content
+    // 成功载荷 = 60s 授权 {url, expires_at, method:'GET'}（信封）；字节由
+    // 第二跳 S3 presigned GET（store.example asset-dl 假想域）返回。
     const assetMatch = path.match(/^\/api\/v1\/seat\/enterprise\/organizations\/[^/]+\/assets\/([^/]+)\/content$/)
     if (assetMatch !== null) {
       this.assetContentFetchCount += 1
@@ -579,6 +580,13 @@ export class SeatFakeBackend {
       if (status !== undefined) {
         return new Response(`{"code":${status},"msg":"asset content rejected","payload":{}}`, { status })
       }
+      return new Response(JSON.stringify({
+        code: 0,
+        msg: 'ok',
+        payload: { url: `https://store.example/imboy/asset-dl/${assetId}?X-Amz-Signature=sig-dl`, expires_at: 1900000000, method: 'GET' },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }
+    if (method === 'GET' && path.startsWith('https://store.example/imboy/asset-dl/')) {
       return new Response(ASSET_CONTENT_BYTES.slice(), {
         status: 200,
         headers: { 'Content-Type': 'application/octet-stream', 'Content-Length': String(ASSET_CONTENT_BYTES.length) },

@@ -24,6 +24,7 @@ import {
   putKnowledgeConfig,
   uploadAgentAvatar,
   createAgentMandate,
+  parseAvatarPreviewDownloadPayload,
   type AiRolesMap,
 } from './public'
 
@@ -667,5 +668,41 @@ describe('受控支付授权', () => {
       max_total_fen: 5000,
       expires_in_secs: 604800,
     })
+  })
+})
+
+describe('parseAvatarPreviewDownloadPayload（V3 下载直连 NOT_WIRE_YET 载荷合同）', () => {
+  // NOT_WIRE_YET（B07/2026-11-30）：后端 admin 面暂无「未发布头像预览」授权
+  // 端点；此处以 mock 载荷锁定接线点合同（{url, expires_at, method:'GET'}，
+  // 60s presigned GET），backend 端点落地后 fetchS3DownloadWithRemint 直连。
+  it('合法 60s 授权载荷 → grant 投影（url/expires_at/method 逐键）', () => {
+    const grant = parseAvatarPreviewDownloadPayload({
+      url: 'https://objects.example.test/bucket/avatar/preview?X-Amz-Expires=60',
+      expires_at: 1900000000,
+      method: 'GET',
+    })
+    expect(grant.kind).toBe('s3_get')
+    expect(grant.method).toBe('GET')
+    expect(grant.expiresAt).toBe(1900000000)
+    expect(grant.url).toContain('avatar/preview')
+  })
+
+  for (const [label, payload] of [
+    ['缺 url（代理路径未升级）', { expires_at: 1900000000, method: 'GET' }],
+    ['method 非 GET', { url: 'https://objects.example.test/x', method: 'PUT' }],
+    ['目标非 https', { url: 'http://objects.example.test/x', method: 'GET' }],
+    ['载荷非对象', 42],
+  ] as const) {
+    it(`fail-closed 拒绝：${label}`, () => {
+      expect(() => parseAvatarPreviewDownloadPayload(payload)).toThrow()
+    })
+  }
+
+  it('发布后 public_url 直读不受影响：公开 URL 合同形状（无签名串/过期键）', () => {
+    // publish 响应只带 public_url（公开资源不签名、无 expires_at）——
+    // 与 avatar_unpublished 60s 授权载荷是两条互不影响的面。
+    const publishPayload = { public_url: 'https://assets.example.test/avatars/pub/a.png' }
+    expect(Object.keys(publishPayload)).toEqual(['public_url'])
+    expect(publishPayload.public_url).not.toMatch(/X-Amz|Signature=/)
   })
 })

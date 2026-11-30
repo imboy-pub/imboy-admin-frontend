@@ -1,4 +1,4 @@
-import { parseUploadSession } from '@/lib/attachmentUploadJournal'
+import { fetchS3DownloadWithRemint, parseS3DownloadGrant, S3DownloadError, parseUploadSession } from '@/lib/attachmentUploadJournal'
 import type { EntityId } from '../../../types/common'
 import { canonicalReadId } from './visitorRead'
 /**
@@ -248,22 +248,41 @@ export class WidgetApiClient {
     return toAssetConfirmResult(payload)
   }
 
-  /** GET /sessions/:id/assets/:asset_id/content（授权内容代理）：
-   * visit token 只走 header；返回原始 Response（二进制流由调用方消费），
-   * 绝不返回/暴露存储侧 URL 或 presigned GET。 */
+  /** GET /sessions/:id/assets/:asset_id/content（V3 下载直连 + GAP-1 重签，
+   * B01 §1/§3 + B4 Garage 实桶证据）：
+   * ① 同源 mint（visit token 只走 header）→ 60s 授权载荷 {url, expires_at,
+   *    method:'GET'}（fail-closed 投影，载荷缺 url 即错误——同源代理 Blob
+   *    回退已退役，无静默回退）；
+   * ② S3 presigned GET 直连：credentials 'omit'、redirect 'error'、零业务
+   *    凭据（visit token 绝不发往对象存储），返回存储 Response（二进制流
+   *    由调用方消费）；S3 任意 4xx（Garage 过期=400 "Date is too old"）→
+   *    重 mint 后重试一次，仍失败才冒泡。
+   * URL/签名串不进任何错误消息或存储。 */
   async fetchAssetContent(sessionId: string, assetId: string, scope: RequestScope): Promise<Response> {
     const path = buildAssetContentPath(sessionId, assetId, scope)
     assertNoTokenInUrl(path)
-    const response = await this.fetchImpl(path, {
-      method: 'GET',
-      headers: buildHeaders(this.visitToken, false),
-      credentials: 'omit',
-    })
-    if (!response.ok) {
-      throw new WidgetApiError(`附件内容代理失败（HTTP ${response.status}）`, response.status)
+    let response: Response
+    try {
+      response = await fetchS3DownloadWithRemint(
+        async () => parseS3DownloadGrant(await this.requestJson(path, null)),
+        { fetchImpl: this.fetchImpl },
+      )
+    } catch (error) {
+      // mint 信封错误（HTTP status/信封码）原样冒泡，不降级为 502。
+      if (error instanceof WidgetApiError) throw error
+      if (error instanceof S3DownloadError) {
+        if (error.reason === 'expired' || error.reason === 'forbidden') {
+          throw new WidgetApiError('附件授权已失效或被撤回，请刷新后重试', 403)
+        }
+        if (error.reason === 'http' && error.status === 404) {
+          throw new WidgetApiError('附件不存在或已删除', 404)
+        }
+        throw new WidgetApiError(error.message, 502)
+      }
+      throw new WidgetApiError('附件存储连接失败', 502)
     }
     if (response.headers.get('content-type')?.includes('application/json')) {
-      throw new WidgetApiError('附件内容代理返回错误信封', 502)
+      throw new WidgetApiError('附件内容返回错误信封', 502)
     }
     return response
   }

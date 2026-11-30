@@ -1,20 +1,23 @@
 /**
  * AC15-ADM-03（EWS-09 口径）—— 企业业务页「附件内容」Tab 专项组件测试。
  *
- * EO06-ADMIN-ASSET-PAGES 唯一 PENDING 格的组件层收敛：此前仅有 2 用例 Tab 渲染
- * smoke（enterprise-business.spec.ts 只断言输入框可见），附件授权代理获取的
- * 成功/失败/必填/泄漏门从未执行。本文件按现行合同（CS-03 / EWS-09）覆盖：
+ * V3 下载直连（B01 冻结 §1/§3 + GAP-1 重签）组件层覆盖：
  *
  * ① 必填门：asset_id 与 actor_user_id 任一为空 → 拒绝发请求（toast 提示，无网络调用）；
- * ② 成功：授权代理流式端点取回内存 blob → meta 区展示 Content-Type/字节数 +
- *    下载链接（blob: URL），且**不渲染任何存储地址 / object key / 签名 URL**
- *    （CS-03-A05 泄漏门，组件 DOM 级断言）；
- * ③ 失败（envelope Blob 错误体）：解析出稳定 msg → ErrorState 呈现 + 重试；
- * ④ 响应形状不合法（非 Blob）：fail-closed 错误，不渲染半截 meta；
- * ⑤ 请求参数合同：asset/:id/content 携带 workspace_id + actor_user_id 双判据。
+ * ② 成功：同源 mint 出 60s 授权载荷 {url, expires_at, method:'GET'} → 浏览器
+ *    直连 S3（credentials omit / redirect error / 零业务头）→ meta 区展示
+ *    Content-Type/字节数 + 下载链接（blob: URL），且**不渲染任何存储地址 /
+ *    object key / 签名 URL**（CS-03-A05 泄漏门，组件 DOM 级断言）；
+ * ③ 失败（mint envelope 错误体）：解析出稳定 msg → ErrorState 呈现 + 重试；
+ * ④ 载荷缺 url（旧代理合同未升级）：fail-closed 错误，不发 S3 请求（无静默
+ *    代理回退），不渲染半截 meta；
+ * ⑤ 请求参数合同：asset/:id/content 携带 workspace_id + actor_user_id 双判据；
+ * ⑥ GAP-1：S3 4xx（Garage 过期=400）→ 重 mint 重试一次，仍失败才冒泡；
+ * ⑦ G1：ObjectURL 有界回收——重新获取立即 revoke 旧 URL，卸载兜底 revoke。
  *
- * 替身说明（unit 层替身，非真实后端）：axios client 走内存 responder；blob 下载
- * 链接经 URL.createObjectURL stub（JSDOM 无实现）。输入驱动统一 userEvent
+ * 替身说明（unit 层替身，非真实后端）：axios client 走内存 responder（mint），
+ * S3 第二跳走 globalThis.fetch 内存 responder；blob 下载链接经
+ * URL.createObjectURL stub（JSDOM 无实现）。输入驱动统一 userEvent
  * （fireEvent.change 与 React 受控组件 value tracker 不兼容，项目内既有口径）。
  */
 import '../../../test/setupDom'
@@ -39,6 +42,10 @@ const ORG_A = '1603940848519155'
 const WS_A1 = '1603940848519156'
 const ASSET_ID = '7100000000000000123'
 const ACTOR_ID = '94213488575060'
+
+/** V3 下载直连测试用 S3 presigned GET 目标（不含泄漏门正则敏感串）。 */
+const S3_GET_URL = 'https://objects.example.test/bucket/eb/obj-x?X-Amz-Expires=60'
+const DOWNLOAD_PAYLOAD = { url: S3_GET_URL, expires_at: 1900000000, method: 'GET' }
 
 type GetCall = { url: string; params?: Record<string, unknown> }
 let getCalls: GetCall[] = []
@@ -70,10 +77,26 @@ function stubSidebarFetch() {
     )) as typeof globalThis.fetch
 }
 
-type AssetResponder = () => { data: Blob | string; headers?: Record<string, string> }
+/** S3 第二跳替身：按调用序回 status 序列（GAP-1 重签测试用）；非 S3 URL 透传
+ * 给先前的 sidebar stub。 */
+function installS3Fetcher(statuses: number[], bodies?: string[]) {
+  const previousFetch = globalThis.fetch
+  let call = 0
+  const s3Calls: Array<{ url: string; init: RequestInit }> = []
+  globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
+    const url = String(input)
+    if (!url.startsWith('https://')) return previousFetch(input, init)
+    s3Calls.push({ url, init: (init ?? {}) as RequestInit })
+    const status = statuses[Math.min(call, statuses.length - 1)]
+    const body = bodies?.[Math.min(call, bodies.length - 1)] ?? 'png-bytes-fixture'
+    call += 1
+    return new Response(body, { status, headers: { 'Content-Type': 'image/png' } })
+  }) as typeof globalThis.fetch
+  return s3Calls
+}
 
-/** 基础 mock（无 asset 分支）：补充 asset responder 即覆盖附件链路。 */
-function installMock(assetResponder?: AssetResponder) {
+/** 基础 mock（无 asset 分支）：补充 asset mint responder 即覆盖附件链路。 */
+function installMock(assetMintResponder?: () => unknown, mintError?: unknown) {
   mutableClient.get = async (url: string, config?: { params?: Record<string, unknown> }) => {
     getCalls.push({ url, params: config?.params })
     if (url === '/rbac/me') {
@@ -82,8 +105,9 @@ function installMock(assetResponder?: AssetResponder) {
     if (url === '/organizations') return pageEnvelope(ORG_ROWS)
     if (url === `/organizations/${ORG_A}/workspaces`) return pageEnvelope(WS_ROWS)
     if (/^\/enterprise-business\/organizations\/[^/]+\/identities$/.test(url)) return envelope([])
-    if (assetResponder && /\/assets\/.+\/content(?=\?|$)/.test(url)) {
-      return assetResponder()
+    if (/\/assets\/.+\/content(?=\?|$)/.test(url)) {
+      if (mintError !== undefined) throw mintError
+      return envelope(assetMintResponder?.() ?? DOWNLOAD_PAYLOAD)
     }
     throw new Error(`unexpected GET url: ${url}`)
   }
@@ -125,13 +149,20 @@ async function fillAndFetch(assets: ReturnType<typeof within>, assetId: string, 
   await user.click(assets.getByRole('button', { name: /获取内容/ }))
 }
 
+let revokedUrls: string[] = []
+let blobUrlSeq = 0
+
 beforeEach(() => {
   document.body.innerHTML = ''
   getCalls = []
+  revokedUrls = []
+  blobUrlSeq = 0
   stubSidebarFetch()
-  // JSDOM 无 createObjectURL：stub 成固定标识（断言下载链接指向内存副本）。
-  URL.createObjectURL = (() => 'blob:mock-object-url') as typeof URL.createObjectURL
-  URL.revokeObjectURL = (() => {}) as typeof URL.revokeObjectURL
+  // JSDOM 无 createObjectURL：stub 成自增标识（断言下载链接指向内存副本）。
+  URL.createObjectURL = (() => `blob:mock-${(blobUrlSeq += 1)}`) as typeof URL.createObjectURL
+  URL.revokeObjectURL = ((url: string) => {
+    revokedUrls.push(url)
+  }) as typeof URL.revokeObjectURL
   installMock()
 })
 
@@ -143,7 +174,7 @@ afterEach(() => {
   cleanup()
 })
 
-describe('EnterpriseBusinessPage — 附件内容 Tab（AC15-ADM-03 / EWS-09）', () => {
+describe('EnterpriseBusinessPage — 附件内容 Tab（AC15-ADM-03 / V3 直连）', () => {
   it('必填门：asset_id / actor_user_id 任一为空时拒绝发请求', async () => {
     const { getByRole } = renderPage(`/enterprise-business?org=${ORG_A}&ws=${WS_A1}`)
     const assets = await openAssetsTab(getByRole)
@@ -163,11 +194,9 @@ describe('EnterpriseBusinessPage — 附件内容 Tab（AC15-ADM-03 / EWS-09）'
     expect(assets.getByText('尚未获取附件')).toBeTruthy()
   })
 
-  it('成功获取：meta 展示 Content-Type/字节数 + blob 下载链接，且无存储地址/object key 泄漏', async () => {
-    installMock(() => ({
-      data: new Blob(['png-bytes-fixture'], { type: 'image/png' }),
-      headers: { 'content-type': 'image/png', 'x-asset-sha256': 'deadbeef' },
-    }))
+  it('成功获取：mint → S3 直连（零业务头）→ meta 展示 + blob 下载链接，且无存储地址/object key 泄漏', async () => {
+    installMock(() => DOWNLOAD_PAYLOAD)
+    const s3Calls = installS3Fetcher([200])
     const { getByRole, getByTestId } = renderPage(`/enterprise-business?org=${ORG_A}&ws=${WS_A1}`)
     const assets = await openAssetsTab(getByRole)
 
@@ -183,14 +212,23 @@ describe('EnterpriseBusinessPage — 附件内容 Tab（AC15-ADM-03 / EWS-09）'
     expect(meta.textContent).toMatch(/\d+ 字节/)
     // 下载链接 = 内存副本（blob: URL），不是存储 URL。
     const download = getByTestId('eb-asset-download') as HTMLAnchorElement
-    expect(download.href).toBe('blob:mock-object-url')
+    expect(download.href).toMatch(/^blob:mock-/)
+    // B01 §3：S3 直连零业务凭据（无 Cookie/Authorization 形状头）。
+    expect(s3Calls).toHaveLength(1)
+    expect(s3Calls[0]!.url).toBe(S3_GET_URL)
+    expect(s3Calls[0]!.init.credentials).toBe('omit')
+    expect(s3Calls[0]!.init.redirect).toBe('error')
+    const s3Headers = s3Calls[0]!.init.headers as Record<string, string>
+    expect(s3Headers.Cookie).toBeUndefined()
+    expect(s3Headers.Authorization).toBeUndefined()
     // CS-03-A05 泄漏门（DOM 级）：附件成功态不渲染任何存储地址/object key/签名串。
     const zoneText = (getByTestId('eb-assets').textContent ?? '') + download.outerHTML
-    expect(zoneText).not.toMatch(/object[_-]?key|storage|presign|s3|garage|access[_-]?key|signature=/i)
+    expect(zoneText).not.toMatch(/object[_-]?key|storage|presign|s3|garage|access[_-]?key|signature=|X-Amz/i)
   })
 
   it('请求参数合同：content 查询串携带 workspace_id 与 actor_user_id（后端 ACL 双判据）', async () => {
-    installMock(() => ({ data: new Blob(['x'], { type: 'text/plain' }), headers: {} }))
+    installMock(() => DOWNLOAD_PAYLOAD)
+    installS3Fetcher([200])
     const { getByRole, getByTestId } = renderPage(`/enterprise-business?org=${ORG_A}&ws=${WS_A1}`)
     const assets = await openAssetsTab(getByRole)
 
@@ -207,15 +245,27 @@ describe('EnterpriseBusinessPage — 附件内容 Tab（AC15-ADM-03 / EWS-09）'
     expect(assetCall!.url).toContain(`actor_user_id=${ACTOR_ID}`)
   })
 
-  it('失败路径：envelope Blob 错误体解析出稳定 msg → ErrorState 呈现 + 可重试', async () => {
+  it('失败路径：mint envelope Blob 错误体解析出稳定 msg → ErrorState 呈现 + 可重试', async () => {
     let failFirst = true
-    installMock(() => {
-      if (failFirst) {
-        failFirst = false
-        throw { response: { data: new Blob([JSON.stringify({ code: 404, msg: 'asset_not_in_scope' })], { type: 'application/json' }) } }
+    installS3Fetcher([200])
+    // 首次 mint 抛 envelope Blob 错误体；重试走正常载荷。
+    mutableClient.get = async (url: string, config?: { params?: Record<string, unknown> }) => {
+      getCalls.push({ url, params: config?.params })
+      if (/\/assets\/.+\/content(?=\?|$)/.test(url)) {
+        if (failFirst) {
+          failFirst = false
+          throw { response: { data: new Blob([JSON.stringify({ code: 404, msg: 'asset_not_in_scope' })], { type: 'application/json' }) } }
+        }
+        return envelope(DOWNLOAD_PAYLOAD)
       }
-      return { data: new Blob(['retry-ok'], { type: 'text/plain' }), headers: { 'content-type': 'text/plain' } }
-    })
+      if (url === '/rbac/me') {
+        return envelope({ role_id: '1', role_name: 'super_admin', permissions: ['enterprise_business:read'], menu_paths: [] })
+      }
+      if (url === '/organizations') return pageEnvelope(ORG_ROWS)
+      if (url === `/organizations/${ORG_A}/workspaces`) return pageEnvelope(WS_ROWS)
+      if (/^\/enterprise-business\/organizations\/[^/]+\/identities$/.test(url)) return envelope([])
+      throw new Error(`unexpected GET url: ${url}`)
+    }
     const { getByRole, getByTestId } = renderPage(`/enterprise-business?org=${ORG_A}&ws=${WS_A1}`)
     const assets = await openAssetsTab(getByRole)
 
@@ -230,13 +280,14 @@ describe('EnterpriseBusinessPage — 附件内容 Tab（AC15-ADM-03 / EWS-09）'
     // 重试成功 → meta 就位（错误态退出）。
     await userEvent.setup().click(assets.getByRole('button', { name: /重试/ }))
     await waitFor(() => {
-      expect(getByTestId('eb-asset-meta').textContent).toContain('8 字节')
+      expect(getByTestId('eb-asset-meta').textContent).toMatch(/\d+ 字节/)
     })
     expect(getCalls.filter((c) => /\/assets\/.+\/content(?=\?|$)/.test(c.url)).length).toBe(2)
   })
 
-  it('响应形状不合法（非 Blob）：fail-closed 错误，不渲染 meta', async () => {
-    installMock(() => ({ data: 'not-a-blob' }))
+  it('载荷缺 url（旧代理合同未升级）→ fail-closed 错误，不发 S3 请求（无静默代理回退）', async () => {
+    installMock(() => ({ blob_ref: 'legacy-proxy' }))
+    const s3Calls = installS3Fetcher([200])
     const { getByRole, getByTestId } = renderPage(`/enterprise-business?org=${ORG_A}&ws=${WS_A1}`)
     const assets = await openAssetsTab(getByRole)
 
@@ -246,5 +297,63 @@ describe('EnterpriseBusinessPage — 附件内容 Tab（AC15-ADM-03 / EWS-09）'
       expect(getByTestId('eb-assets').textContent).toContain('附件获取失败')
     })
     expect(document.querySelector('[data-testid="eb-asset-meta"]')).toBeNull()
+    // 无静默代理回退：S3 直连零请求（载荷无效在发送前 fail-closed）。
+    expect(s3Calls).toHaveLength(0)
+  })
+
+  it('GAP-1：S3 400（Garage 过期 "Date is too old"）→ 重 mint 重试一次后成功', async () => {
+    installMock(() => DOWNLOAD_PAYLOAD)
+    const s3Calls = installS3Fetcher([400, 200])
+    const { getByRole, getByTestId } = renderPage(`/enterprise-business?org=${ORG_A}&ws=${WS_A1}`)
+    const assets = await openAssetsTab(getByRole)
+
+    await fillAndFetch(assets, ASSET_ID, ACTOR_ID)
+    await waitFor(() => {
+      expect(getByTestId('eb-asset-meta')).toBeTruthy()
+    })
+    // mint×2 + S3×2：首跳 4xx 只触发重签，不冒泡业务错误。
+    expect(getCalls.filter((c) => /\/assets\/.+\/content(?=\?|$)/.test(c.url)).length).toBe(2)
+    expect(s3Calls).toHaveLength(2)
+  })
+
+  it('GAP-1：S3 重签后仍 4xx → 冒泡明确错误（ErrorState 呈现，无半截 meta）', async () => {
+    installMock(() => DOWNLOAD_PAYLOAD)
+    installS3Fetcher([403, 403])
+    const { getByRole, getByTestId } = renderPage(`/enterprise-business?org=${ORG_A}&ws=${WS_A1}`)
+    const assets = await openAssetsTab(getByRole)
+
+    await fillAndFetch(assets, ASSET_ID, ACTOR_ID)
+    await waitFor(() => {
+      expect(getByTestId('eb-assets').textContent).toContain('附件获取失败')
+    })
+    expect(getByTestId('eb-assets').textContent).toContain('重新获取')
+    expect(document.querySelector('[data-testid="eb-asset-meta"]')).toBeNull()
+    // mint×2 + S3×2（重签一次后仍失败才冒泡）。
+    expect(getCalls.filter((c) => /\/assets\/.+\/content(?=\?|$)/.test(c.url)).length).toBe(2)
+  })
+
+  it('G1：重新获取立即 revoke 旧下载 URL；组件卸载兜底 revoke', async () => {
+    installMock(() => DOWNLOAD_PAYLOAD)
+    installS3Fetcher([200, 200])
+    const { getByRole, getByTestId, unmount } = renderPage(`/enterprise-business?org=${ORG_A}&ws=${WS_A1}`)
+    const assets = await openAssetsTab(getByRole)
+
+    await fillAndFetch(assets, ASSET_ID, ACTOR_ID)
+    await waitFor(() => {
+      expect(getByTestId('eb-asset-meta')).toBeTruthy()
+    })
+    expect(revokedUrls).toHaveLength(0)
+    const firstUrl = (getByTestId('eb-asset-download') as HTMLAnchorElement).href
+
+    // 再次获取 → 旧 URL 立即 revoke（不再持有至页面卸载，G1 修复）。
+    await userEvent.setup().click(assets.getByRole('button', { name: /获取内容/ }))
+    await waitFor(() => {
+      expect(revokedUrls).toContain(firstUrl)
+    })
+
+    // 卸载兜底：当前 URL 在 unmount 时 revoke。
+    const secondUrl = (getByTestId('eb-asset-download') as HTMLAnchorElement).href
+    unmount()
+    expect(revokedUrls).toContain(secondUrl)
   })
 })
