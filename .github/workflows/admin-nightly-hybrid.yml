@@ -48,7 +48,10 @@ jobs:
         with:
           repository: imboy-pub/imboy
           ref: main
-          path: backend
+          # 四轮 dispatch 实证：erlang.mk relx 无 lib_dirs，`code:lib_dir(imboy)` 靠
+          # 检出目录 basename 匹配 imboy-* 模式锚定（目录名 backend 实证
+          # app_not_found(imboy, undefined)；本地 /tmp/imboy-tree 复现修复）。
+          path: imboy
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -64,12 +67,12 @@ jobs:
         run: |
           set -euo pipefail
           docker buildx build \
-            --file backend/docker/pg18_Dockerfile \
+            --file imboy/docker/pg18_Dockerfile \
             --tag imboy-pg18:ci \
             --load \
             --cache-from type=gha,scope=pg18-admin \
             --cache-to type=gha,scope=pg18-admin,mode=max \
-            backend
+            imboy
 
       - name: Generate synthetic credentials (runtime-random, job-ephemeral)
         run: |
@@ -102,7 +105,7 @@ jobs:
           done
 
       - name: Compile backend
-        working-directory: backend
+        working-directory: imboy
         run: |
           set -euo pipefail
           IMBOYENV=test make compile
@@ -113,7 +116,7 @@ jobs:
         # CREATE EXTENSION，扩展必须先铺；schema 未到 head 时 boot 会
         # {out_of_order,...} 起不来。drill_migrate.escript 默认 db=imboy_drill，
         # 须显式 PGDATABASE=imboy_v1（scripts/drill_migrate.escript:24-28）。
-        working-directory: backend
+        working-directory: imboy
         env:
           PGHOST: 127.0.0.1
           PGPORT: '4323'
@@ -130,7 +133,7 @@ jobs:
           ./scripts/drill_migrate.escript up
 
       - name: Seed nightly admin account
-        working-directory: backend
+        working-directory: imboy
         env:
           NIGHTLY_PASSWD: ${{ env.IMBOY_ADMIN_E2E_PASSWORD }}
         run: |
@@ -155,7 +158,7 @@ jobs:
           echo "seed done"
 
       - name: Boot backend (9800) and wait for health
-        working-directory: backend
+        working-directory: imboy
         run: |
           set -euo pipefail
           IMBOYENV=test \
@@ -279,7 +282,10 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: nightly-backend-log
-          path: backend/backend.log
+          # 四轮 dispatch 实证：erlang.mk relx 无 lib_dirs，`code:lib_dir(imboy)` 靠
+          # 检出目录 basename 匹配 imboy-* 模式锚定（目录名 backend 实证
+          # app_not_found(imboy, undefined)；本地 /tmp/imboy-tree 复现修复）。
+          path: imboy/backend.log
           retention-days: 7
           if-no-files-found: warn
 
