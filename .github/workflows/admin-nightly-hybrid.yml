@@ -159,21 +159,29 @@ jobs:
 
       - name: Boot backend (9800) and wait for health
         working-directory: imboy
+        env:
+          # 六轮实证：example 配置 cluster_nodes 期望 node1/node2 三节点集群，
+          # 单节点 CI 不设此值会永卡 cache_sync recovering → healthz 恒 503
+          # （imboy_env.erl:332 官方覆盖口，'[]'=显式单节点，空串无效）。
+          IMBOY_CLUSTER_NODES: '[]'
         run: |
           set -euo pipefail
-          IMBOYENV=test \
-          IMBOY_PG_HOST=127.0.0.1 IMBOY_PG_PORT=4323 \
-          IMBOY_PG_USER=imboy_user IMBOY_PG_PASSWORD="$IMBOY_PG_PASSWORD" \
-          IMBOY_PG_DB=imboy_v1 \
-          nohup make run HTTP_PORT=9800 > backend.log 2>&1 &
+          export IMBOYENV=test HTTP_PORT=9800
+          export IMBOY_PG_HOST=127.0.0.1 IMBOY_PG_PORT=4323
+          export IMBOY_PG_USER=imboy_user IMBOY_PG_PASSWORD="$IMBOY_PG_PASSWORD"
+          export IMBOY_PG_DB=imboy_v1
+          make rel > backend.log 2>&1
+          # 五轮实证：make run 的 console 模式读 stdin，nohup 后台化后 EOF 即自杀
+          # （heart: Would reboot）——必须用 release 守护模式（本地实测 healthz 200）。
+          _rel/imboy/bin/imboy start
           for i in $(seq 1 90); do
             if curl -sf http://127.0.0.1:9800/healthz >/dev/null 2>&1; then
               echo "backend healthy after ${i}x2s"; break
             fi
             sleep 2
             if [ "$i" -eq 90 ]; then
-              echo "backend failed to become healthy; tail log:"
-              tail -50 backend.log
+              echo "backend failed to become healthy; tail release log:"
+              tail -50 _rel/imboy/log/erlang.log.1 2>/dev/null || tail -50 backend.log
               exit 1
             fi
           done
@@ -282,10 +290,11 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: nightly-backend-log
-          # 四轮 dispatch 实证：erlang.mk relx 无 lib_dirs，`code:lib_dir(imboy)` 靠
-          # 检出目录 basename 匹配 imboy-* 模式锚定（目录名 backend 实证
-          # app_not_found(imboy, undefined)；本地 /tmp/imboy-tree 复现修复）。
-          path: imboy/backend.log
+          # 守护模式下 boot/运行日志在 _rel/imboy/log/（erlang.log.*）；
+          # backend.log 只含 make rel 构建输出。
+          path: |
+            imboy/backend.log
+            imboy/_rel/imboy/log/
           retention-days: 7
           if-no-files-found: warn
 
