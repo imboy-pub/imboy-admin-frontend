@@ -107,6 +107,28 @@ jobs:
           set -euo pipefail
           IMBOYENV=test make compile
 
+      - name: Apply extensions and migrations to head
+        # 二轮 dispatch 实证：PG 容器是空库，adm_user 等表由迁移建——种子步必须
+        # 排在迁移之后。配方与 imboy nightly 同源（W1-A01 教训）：迁移文件不含
+        # CREATE EXTENSION，扩展必须先铺；schema 未到 head 时 boot 会
+        # {out_of_order,...} 起不来。drill_migrate.escript 默认 db=imboy_drill，
+        # 须显式 PGDATABASE=imboy_v1（scripts/drill_migrate.escript:24-28）。
+        working-directory: backend
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: '4323'
+          PGUSER: imboy_user
+          PGPASSWORD: ${{ env.IMBOY_PG_PASSWORD }}
+          PGDATABASE: imboy_v1
+        run: |
+          set -euo pipefail
+          for ext in timescaledb postgis pg_jieba pgcrypto pg_trgm vector citext \
+                     btree_gin btree_gist '"uuid-ossp"' hstore unaccent; do
+            docker exec imboy_pg_nightly psql -X -U imboy_user -d imboy_v1 \
+              -v ON_ERROR_STOP=1 -c "CREATE EXTENSION IF NOT EXISTS $ext;"
+          done
+          ./scripts/drill_migrate.escript up
+
       - name: Seed nightly admin account
         working-directory: backend
         env:
