@@ -71,12 +71,19 @@ jobs:
             --cache-to type=gha,scope=pg18-admin,mode=max \
             backend
 
+      - name: Generate synthetic credentials (runtime-random, job-ephemeral)
+        run: |
+          set -euo pipefail
+          echo "IMBOY_PG_PASSWORD=pg-$(head -c 12 /dev/urandom | base64 | tr '+/' '-_')" >> "$GITHUB_ENV"
+          echo "IMBOY_ADMIN_E2E_ACCOUNT=nightly-admin" >> "$GITHUB_ENV"
+          echo "IMBOY_ADMIN_E2E_PASSWORD=e2e-$(head -c 12 /dev/urandom | base64 | tr '+/' '-_')" >> "$GITHUB_ENV"
+
       - name: Run PG container (4323)
         run: |
           set -euo pipefail
           docker run -d --name imboy_pg_nightly \
             -e POSTGRES_USER=imboy_user \
-            -e POSTGRES_PASSWORD=abc54321 \
+            -e POSTGRES_PASSWORD="$IMBOY_PG_PASSWORD" \
             -e POSTGRES_DB=imboy_v1 \
             -p 4323:5432 imboy-pg18:ci
           for i in $(seq 1 30); do
@@ -94,13 +101,12 @@ jobs:
 
       - name: Seed nightly admin account
         working-directory: backend
+        env:
+          NIGHTLY_PASSWD: ${{ env.IMBOY_ADMIN_E2E_PASSWORD }}
         run: |
           set -euo pipefail
-          PASSWD="nightly-$(head -c 12 /dev/urandom | base64 | tr '+/' '-_')"
-          echo "IMBOY_ADMIN_E2E_ACCOUNT=nightly-admin" >> "$GITHUB_ENV"
-          echo "IMBOY_ADMIN_E2E_PASSWORD=$PASSWD" >> "$GITHUB_ENV"
           HASH=$(escript -pa "$PWD/ebin" -pa "$PWD"/deps/*/ebin -eval '
-            {ok, H} = elib_password:hash(<<"'"$PASSWD"'">>),
+            {ok, H} = elib_password:hash(list_to_binary(os:getenv("NIGHTLY_PASSWD"))),
             io:format("~s", [H]),
             halt(0).
           ')
@@ -116,7 +122,7 @@ jobs:
           set -euo pipefail
           IMBOYENV=test \
           IMBOY_PG_HOST=127.0.0.1 IMBOY_PG_PORT=4323 \
-          IMBOY_PG_USER=imboy_user IMBOY_PG_PASSWORD=abc54321 \
+          IMBOY_PG_USER=imboy_user IMBOY_PG_PASSWORD="$IMBOY_PG_PASSWORD" \
           IMBOY_PG_DB=imboy_v1 \
           nohup make run HTTP_PORT=9800 > backend.log 2>&1 &
           for i in $(seq 1 90); do
