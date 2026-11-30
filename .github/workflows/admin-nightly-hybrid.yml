@@ -162,6 +162,8 @@ jobs:
         env:
           IMBOY_ADMIN_E2E_ACCOUNT: ${{ env.IMBOY_ADMIN_E2E_ACCOUNT }}
           IMBOY_ADMIN_E2E_PASSWORD: ${{ env.IMBOY_ADMIN_E2E_PASSWORD }}
+          # semgrep run-shell-injection: inputs 不得直插 run: 脚本，经 env 间接
+          SPEC_FILTER: ${{ inputs.spec_filter }}
         run: |
           set -euo pipefail
           SPECS=$(cat <<'LIST'
@@ -209,8 +211,8 @@ jobs:
           tests/e2e/widget-cs.spec.ts
           LIST
           )
-          if [ -n "${{ inputs.spec_filter }}" ]; then
-            SPECS=$(echo "$SPECS" | grep -E "${{ inputs.spec_filter }}")
+          if [ -n "$SPEC_FILTER" ]; then
+            SPECS=$(echo "$SPECS" | grep -E "$SPEC_FILTER")
           fi
           # playwright webServer 自起 dev(8082, proxy→9800)；baseURL 缺省同源
           bunx playwright test $SPECS
