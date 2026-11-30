@@ -1,0 +1,247 @@
+# Nightly hybrid E2E pool with a REAL backend (立项 2026-11-30，属主批准).
+#
+# 与 admin-e2e.yml（纯 mock PR 门）互补：本 workflow 在 CI 内自举真实 imboy
+# 后端（PG18 + beam），跑走真实登录（loginAsAdmin → /api/adm/* 经 vite proxy
+# 打真后端）的 42 个混合池 spec。schedule 触发不挡 PR；红了=当晚去看。
+#
+# 后端点火配方与 imboy 仓 nightly.yml rest-ct 同源：
+#   PG：docker/pg18_Dockerfile → imboy-pg18:ci（本仓独立 gha cache scope）
+#   App：IMBOYENV=test（验证码 1234 直通，见 adm_passport_handler
+#        admin_test_captcha_enabled/0）+ IMBOY_PG_* env + make run
+#   种子：escript 用 elib_password:hash/1 现算 hmac_sha512 口令 →
+#        psql 直插 adm_user（role_id=[1] 超管、status=1）
+# 凭据零 secret：全部合成值（nightly-admin / 随机口令在本 job 内生成），
+# 不入仓不入远端，随 job 生命周期消亡。
+
+name: admin nightly hybrid e2e (real backend)
+
+on:
+  schedule:
+    # UTC 21:30 = 北京 05:30，低峰窗口
+    - cron: '30 21 * * *'
+  workflow_dispatch:
+    inputs:
+      spec_filter:
+        description: '可选：仅跑匹配的 spec（空=全量混合池 42 支）'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+env:
+  BUN_VERSION: '1.3.14'
+  OTP_VERSION: '28'
+
+jobs:
+  hybrid-nightly:
+    name: Hybrid pool vs real backend
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+
+    steps:
+      - name: Checkout admin (this repo)
+        uses: actions/checkout@v7
+
+      - name: Checkout imboy backend (main)
+        uses: actions/checkout@v7
+        with:
+          repository: imboy-pub/imboy
+          ref: main
+          path: backend
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - name: Setup Erlang/OTP
+        uses: erlef/setup-beam@v1
+        with:
+          otp-version: ${{ env.OTP_VERSION }}
+
+      - name: Build PG image from backend/docker/pg18_Dockerfile
+        run: |
+          set -euo pipefail
+          docker buildx build \
+            --file backend/docker/pg18_Dockerfile \
+            --tag imboy-pg18:ci \
+            --load \
+            --cache-from type=gha,scope=pg18-admin \
+            --cache-to type=gha,scope=pg18-admin,mode=max \
+            backend
+
+      - name: Run PG container (4323)
+        run: |
+          set -euo pipefail
+          docker run -d --name imboy_pg_nightly \
+            -e POSTGRES_USER=imboy_user \
+            -e POSTGRES_PASSWORD=abc54321 \
+            -e POSTGRES_DB=imboy_v1 \
+            -p 4323:5432 imboy-pg18:ci
+          for i in $(seq 1 30); do
+            if docker exec imboy_pg_nightly pg_isready -U imboy_user >/dev/null 2>&1; then
+              echo "pg ready"; break
+            fi
+            sleep 2
+          done
+
+      - name: Compile backend
+        working-directory: backend
+        run: |
+          set -euo pipefail
+          IMBOYENV=test make compile
+
+      - name: Seed nightly admin account
+        working-directory: backend
+        run: |
+          set -euo pipefail
+          PASSWD="nightly-$(head -c 12 /dev/urandom | base64 | tr '+/' '-_')"
+          echo "IMBOY_ADMIN_E2E_ACCOUNT=nightly-admin" >> "$GITHUB_ENV"
+          echo "IMBOY_ADMIN_E2E_PASSWORD=$PASSWD" >> "$GITHUB_ENV"
+          HASH=$(escript -pa "$PWD/ebin" -pa "$PWD"/deps/*/ebin -eval '
+            {ok, H} = elib_password:hash(<<"'"$PASSWD"'">>),
+            io:format("~s", [H]),
+            halt(0).
+          ')
+          docker exec imboy_pg_nightly psql -U imboy_user -d imboy_v1 -c \
+            "INSERT INTO public.adm_user(account,password,role_id,status) \
+             VALUES('nightly-admin','$HASH','[1]',1) \
+             ON CONFLICT (account) DO UPDATE SET password=EXCLUDED.password, status=1"
+          echo "seed done"
+
+      - name: Boot backend (9800) and wait for health
+        working-directory: backend
+        run: |
+          set -euo pipefail
+          IMBOYENV=test \
+          IMBOY_PG_HOST=127.0.0.1 IMBOY_PG_PORT=4323 \
+          IMBOY_PG_USER=imboy_user IMBOY_PG_PASSWORD=abc54321 \
+          IMBOY_PG_DB=imboy_v1 \
+          nohup make run HTTP_PORT=9800 > backend.log 2>&1 &
+          for i in $(seq 1 90); do
+            if curl -sf http://127.0.0.1:9800/healthz >/dev/null 2>&1; then
+              echo "backend healthy after ${i}x2s"; break
+            fi
+            sleep 2
+            if [ "$i" -eq 90 ]; then
+              echo "backend failed to become healthy; tail log:"
+              tail -50 backend.log
+              exit 1
+            fi
+          done
+
+      - name: Cache bun packages
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ms-playwright-${{ runner.os }}-${{ hashFiles('package.json', 'bun.lock') }}
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Install Playwright browsers
+        run: bunx playwright install --with-deps chromium
+
+      - name: Generate CI env files (dummy values)
+        run: bash .github/scripts/ci_gen_env.sh
+
+      - name: Run hybrid pool (42 specs, real login)
+        env:
+          IMBOY_ADMIN_E2E_ACCOUNT: ${{ env.IMBOY_ADMIN_E2E_ACCOUNT }}
+          IMBOY_ADMIN_E2E_PASSWORD: ${{ env.IMBOY_ADMIN_E2E_PASSWORD }}
+        run: |
+          set -euo pipefail
+          SPECS=$(cat <<'LIST'
+          tests/e2e/ai-agent-manage.spec.ts
+          tests/e2e/ai-agent-onboarding.spec.ts
+          tests/e2e/admin-organization-governance.spec.ts
+          tests/e2e/admin-rbac.spec.ts
+          tests/e2e/ai-agent-role-inheritance.spec.ts
+          tests/e2e/ai-roles.spec.ts
+          tests/e2e/auto_test_avatar_preview.spec.ts
+          tests/e2e/auto_test_p10_inventory.spec.ts
+          tests/e2e/auto_test_extra.spec.ts
+          tests/e2e/auto_test_p13_misc.spec.ts
+          tests/e2e/auto_test_p12_precise.spec.ts
+          tests/e2e/auto_test_p17_regression.spec.ts
+          tests/e2e/auto_test_p14_tabs.spec.ts
+          tests/e2e/auto_test_p17c.spec.ts
+          tests/e2e/auto_test_p17b.spec.ts
+          tests/e2e/auto_test_p7_errorstates.spec.ts
+          tests/e2e/auto_test_round.spec.ts
+          tests/e2e/auto_test_writeops.spec.ts
+          tests/e2e/bot-manage.spec.ts
+          tests/e2e/closure-new-pages.spec.ts
+          tests/e2e/channel-messages.spec.ts
+          tests/e2e/customer-service.spec.ts
+          tests/e2e/eadm-enterprise-menu.spec.ts
+          tests/e2e/eadm-cs-provisioning.spec.ts
+          tests/e2e/eadm-v21-nine-leaves-real.spec.ts
+          tests/e2e/eadm-org-create.spec.ts
+          tests/e2e/eadm-readonly-access.spec.ts
+          tests/e2e/ent-adm-01-members-journey.spec.ts
+          tests/e2e/enterprise-business-assets.spec.ts
+          tests/e2e/group-task.spec.ts
+          tests/e2e/enterprise-business.spec.ts
+          tests/e2e/login-comprehensive.spec.ts
+          tests/e2e/enterprise-cross-consistency.spec.ts
+          tests/e2e/gzadm-pending-owner.spec.ts
+          tests/e2e/feature-composition-rbac.spec.ts
+          tests/e2e/login-and-dashboard.spec.ts
+          tests/e2e/report-center.spec.ts
+          tests/e2e/j02-role-permission-lifecycle.spec.ts
+          tests/e2e/report-message.spec.ts
+          tests/e2e/tsid-contract.spec.ts
+          tests/e2e/user-management.spec.ts
+          tests/e2e/widget-cs.spec.ts
+          LIST
+          )
+          if [ -n "${{ inputs.spec_filter }}" ]; then
+            SPECS=$(echo "$SPECS" | grep -E "${{ inputs.spec_filter }}")
+          fi
+          # playwright webServer 自起 dev(8082, proxy→9800)；baseURL 缺省同源
+          bunx playwright test $SPECS
+
+      - name: Nightly summary
+        if: always()
+        run: |
+          {
+            echo '### admin nightly hybrid (real backend)'
+            echo '- 混合池 42 spec × 真实登录 × 真实后端（IMBOYENV=test 自举）。'
+            echo '- 本 workflow 为夜间信号源，不构成 PR 门。'
+            echo '- 红了：先看 Playwright HTML report artifact，区分环境噪声与真缺陷。'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Playwright HTML report
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: nightly-playwright-report
+          path: playwright-report/
+          retention-days: 7
+          if-no-files-found: warn
+
+      - name: Upload backend log
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: nightly-backend-log
+          path: backend/backend.log
+          retention-days: 7
+          if-no-files-found: warn
+
+      - name: Upload test traces / screenshots
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: nightly-test-results
+          path: test-results/
+          retention-days: 7
+          if-no-files-found: warn
