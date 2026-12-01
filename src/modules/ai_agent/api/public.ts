@@ -1,7 +1,7 @@
 // AI 助手管理 API / AI agent management API
 // 后端: src/adm/adm_ai_agent_handler.erl（baseURL /api/adm，调用不写前缀）
 import client from '@/services/api/client'
-import { parseS3DownloadGrant, parseUploadDescriptor, type S3DownloadGrant } from '@/lib/attachmentUploadJournal'
+import { fetchS3DownloadWithRemint, parseS3DownloadGrant, parseUploadDescriptor, type S3DownloadGrant } from '@/lib/attachmentUploadJournal'
 import { useAuthStore } from '@/stores/authStore'
 import { requireApiPayload } from '@/services/api/responseAdapter'
 import type { ApiResponse, PaginatedResponse } from '@/types/api'
@@ -310,11 +310,14 @@ interface AvatarDirectResponse {
     expires_in?: number
   }
   public_url?: string
+  url?: string
+  method?: string
+  expires_at?: number
   expected?: unknown
 }
 
-async function avatarDirect(body: Record<string, unknown>, signal: AbortSignal): Promise<AvatarDirectResponse> {
-  const response = await client.post('/ai_agent/avatar_direct', body, { signal })
+async function avatarDirect(body: Record<string, unknown>, signal?: AbortSignal): Promise<AvatarDirectResponse> {
+  const response = await client.post('/ai_agent/avatar_direct', body, signal ? { signal } : undefined)
   return requireApiPayload<AvatarDirectResponse>(response.data, '/ai_agent/avatar_direct')
 }
 
@@ -358,10 +361,15 @@ export function clearAvatarUploadJournal(clientUploadId: string): void {
   }
 }
 
-export async function uploadAgentAvatar(
+/**
+ * 准备 AI 头像：register → declare → grant/renew → S3 PUT → finalize。
+ * 此函数只确认私有 winner，不 publish；调用方应先通过 previewAgentAvatar
+ * 获取服务端预览，待管理员确认后再调用 publishAgentAvatar。
+ */
+export async function prepareAgentAvatar(
   file: File,
   opts?: { agentId?: string; clientUploadId?: string; signal?: AbortSignal },
-): Promise<{ url: string; objectKey: string; clientUploadId: string }> {
+): Promise<{ objectKey: string; clientUploadId: string }> {
   const mime = file.type || 'image/png'
   if (file.size <= 0 || file.size > 100 * 1024 * 1024 ||
       !['image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(mime)) {
@@ -418,7 +426,7 @@ export async function uploadAgentAvatar(
         return result
       }
       const registered = await request({
-        op: 'register', application_id: opts?.agentId || clientUploadId,
+        op: 'register', application_id: opts?.agentId || clientUploadId, org_id: '0',
         filename: name, client_upload_id: clientUploadId,
       })
       const objectKey = registered.object_key
@@ -469,10 +477,7 @@ export async function uploadAgentAvatar(
           if (finalized.state !== 'CONFIRMED') throw new Error('头像会话未确认（未达 CONFIRMED）')
         }
       }
-      const published = await request({ op: 'publish', object_key: objectKey, agent_id: opts?.agentId ?? '' })
-      const publicUrl = published.public_url
-      if (!publicUrl) throw new Error('头像发布未返回公开 URL')
-      return { url: publicUrl, objectKey, clientUploadId }
+      return { objectKey, clientUploadId }
     })
   } finally {
     clearTimeout(timer)
@@ -481,27 +486,68 @@ export async function uploadAgentAvatar(
   }
 }
 
-// ===========================================================================
-// V3 下载直连（B01 §3）：avatar 头像读取面
-//   发布后：public_url 公开可读 URL 直读（合同：公开 public URL，不签名、
-//   不承诺撤回已缓存字节）——uploadAgentAvatar/publish 链路已按此实现。
-//   未发布预览：60s 授权直连（avatar_unpublished preview TTL=60s）。
-//
-//   NOT_WIRE_YET（B07/2026-11-30，TASK_ID=S3S-20261130-V3）：
-//   后端 admin 面暂无「未发布头像预览」授权端点（avatar_direct 只有上传链
-//   register/status/declare/grant/renew/finalize/publish；publish 前预览
-//   仅为本地 File ObjectURL，无服务端代理/授权路径）。待 backend 提供
-//   GET /api/adm/ai_agent/avatar/preview（载荷 {url, expires_at, method}，
-//   60s presigned GET）后，用本函数 + fetchS3DownloadWithRemint 接线。
-// ===========================================================================
-
 /**
- * 未发布头像预览授权载荷 → S3DownloadGrant（共享 fail-closed 投影；
- * 载荷缺 url / method 非 GET / expires_at 形状非法即 throw，无代理回退）。
- * NOT_WIRE_YET：当前仅单测 mock 覆盖载荷形状（见 public.test.ts），
- * 生产调用点随后端端点落地接入。
+ * 从 Admin application 会话 mint 头像预览，并直接从 Garage 读取字节。
+ * signed URL 只在本次调用内存中使用；不会进入 journal/localStorage。
+ * fetchS3DownloadWithRemint 按 V3 合同对过期/4xx URL 重新 mint 一次。
  */
+export async function previewAgentAvatar(
+  objectKey: string,
+  agentId?: string,
+  opts?: { signal?: AbortSignal },
+): Promise<Blob> {
+  if (!objectKey.trim()) throw new Error('头像会话定位键不能为空')
+  const owner = currentAvatarAdmin()
+  const mint = async (): Promise<S3DownloadGrant> => {
+    if (currentAvatarAdmin() !== owner) throw new Error('管理员会话已切换，头像预览已停止')
+    const payload = await avatarDirect({
+      op: 'preview',
+      object_key: objectKey,
+      agent_id: agentId ?? '',
+    }, opts?.signal)
+    if (currentAvatarAdmin() !== owner) throw new Error('管理员会话已切换，头像预览已停止')
+    return parseAvatarPreviewDownloadPayload(payload)
+  }
+  const response = await fetchS3DownloadWithRemint(mint, { signal: opts?.signal })
+  if (currentAvatarAdmin() !== owner) throw new Error('管理员会话已切换，头像预览已停止')
+  return response.blob()
+}
+
+/** 管理员确认预览后才发布；返回公开 URL，供后续 Agent create/update 保存。 */
+export async function publishAgentAvatar(
+  objectKey: string,
+  agentId?: string,
+  signal?: AbortSignal,
+): Promise<string> {
+  if (!objectKey.trim()) throw new Error('头像会话定位键不能为空')
+  const owner = currentAvatarAdmin()
+  const published = await avatarDirect({
+    op: 'publish',
+    object_key: objectKey,
+    agent_id: agentId ?? '',
+  }, signal)
+  if (currentAvatarAdmin() !== owner) throw new Error('管理员会话已切换，头像发布结果未采用')
+  if (!published.public_url) throw new Error('头像发布未返回公开 URL')
+  return published.public_url
+}
+
+/** 兼容原子上传调用：准备完成后立即 publish；新 UI 应使用 prepare → preview → confirm → publish。 */
+export async function uploadAgentAvatar(
+  file: File,
+  opts?: { agentId?: string; clientUploadId?: string; signal?: AbortSignal },
+): Promise<{ url: string; objectKey: string; clientUploadId: string }> {
+  const prepared = await prepareAgentAvatar(file, opts)
+  const url = await publishAgentAvatar(prepared.objectKey, opts?.agentId, opts?.signal)
+  return { url, ...prepared }
+}
+
+/** 解析 avatar_direct op=preview 响应；GET 必须显式声明，published URL 可不带 expires_at。 */
 export function parseAvatarPreviewDownloadPayload(raw: unknown): S3DownloadGrant {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    throw new TypeError('头像预览载荷非法')
+  }
+  const row = raw as Record<string, unknown>
+  if (row.method !== 'GET') throw new TypeError('头像预览 method 必须为 GET')
   return parseS3DownloadGrant(raw)
 }
 
