@@ -459,6 +459,7 @@ describe('uploadAgentAvatar', () => {
         const op = b.op
         if (op === 'register') {
           expect(b.application_id).toBe('1001')
+          expect(b.org_id).toBe('0')
           expect(b.client_upload_id).toBe('b2387555-4504-4926-a905-0bf6d55ac15e')
           return {
             data: { code: 0, msg: 'ok', payload: { object_key: 'app1001/avatar/a.png', state: 'RESERVED' } },

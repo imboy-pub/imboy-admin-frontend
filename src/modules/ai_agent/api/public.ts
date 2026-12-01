@@ -426,7 +426,7 @@ export async function prepareAgentAvatar(
         return result
       }
       const registered = await request({
-        op: 'register', application_id: opts?.agentId || clientUploadId,
+        op: 'register', application_id: opts?.agentId || clientUploadId, org_id: '0',
         filename: name, client_upload_id: clientUploadId,
       })
       const objectKey = registered.object_key
