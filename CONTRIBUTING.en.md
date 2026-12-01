@@ -87,10 +87,10 @@ Type and architecture conventions (TSID/`EntityId`, pagination, payload-first): 
 2. Self-check before committing: `bun run check` (lint + typecheck + knip) and `bun run test` all green.
 3. PR descriptions use the template [.github/pull_request_template.md](./.github/pull_request_template.md); its self-review checklist covers:
    - Conventions: `EntityId`, `DataTablePagination`, module boundaries, bilingual documentation rule
-   - Quality gates: lint (ratchet ≤37), typecheck (ratchet ≤31), knip (ratchet ≤35), unit tests green, E2E key flows
+   - Quality gates: lint / typecheck / knip as zero-tolerance direct gates (exit 0, no thresholds; the legacy "ratchet ≤37/≤31/≤35" mechanism was removed on 2026-11-28, see the `quality.yml` header comment), unit tests green, E2E key flows
    - Contract changes: cross-repo (imboy / imboyapp) synchronized release requirement
    - Security: no hardcoded credentials (gitleaks), no leftover `console.log`
-4. CI (`.github/workflows/`): `quality.yml` (lint+tsc+knip+secrets), `ci.yml`, `admin-e2e.yml`, `widget-pairing.yml` (cross-repo widget asset pairing gate); all status checks must pass before merge.
+4. CI (`.github/workflows/`): `quality.yml` (lint+tsc+knip+secrets), `ci.yml` (including the 7-test targeted cross-repo contract gate, coverage gates, and docker-images), `admin-e2e.yml`, `widget-pairing.yml` (cross-repo widget asset pairing gate), `security-scan.yml` (Semgrep+Trivy, see the next section); all status checks must pass before merge. Non-PR-blocking workflows: `admin-nightly-hybrid.yml` (nightly real-backend hybrid E2E pool), `mirror.yml` (push-triggered mirror to gitee/gitcode), `dependabot-auto-merge.yml` (dependency PR triage and patch auto-merge).
 
 ## Automated security scanning
 
@@ -114,7 +114,7 @@ After the first run, require **`security-scan`** in the target branch protection
 
 Ordinary Dependabot/fork PR runs can upload SARIF. A Dependabot-authored squash merge may leave a push run with a read-only token and produce an upload 403. A maintainer can start a new `workflow_dispatch` to report that commit and review the merge strategy for future updates. Do not switch to `pull_request_target` to execute PR code or ignore upload errors.
 
-External Actions are pinned to full commit SHAs with version comments; existing Dependabot `github-actions` updates still apply. Engine versions are pinned in the workflow and need validation when upgraded. Semgrep Registry rules and the Trivy vulnerability database update independently, so findings may change without source changes. Review and document individual exceptions instead of excluding entire application directories.
+External Actions are pinned to full commit SHAs with version comments; existing Dependabot `github-actions` updates still apply. Dependency updates arrive through the single weekly multi-ecosystem group in `.github/dependabot.yml` (`weekly-dependencies`: Bun and GitHub Actions consolidated into one PR, `open-pull-requests-limit: 1`); only a patch-only consolidated update is auto-squash-merged by `dependabot-auto-merge.yml` after every required CI job passes on the exact head. Minor, major, security, and ungrouped updates always require a human. Engine versions are pinned in the workflow and need validation when upgraded. Semgrep Registry rules and the Trivy vulnerability database update independently, so findings may change without source changes. Review and document individual exceptions instead of excluding entire application directories.
 
 ### Repository coverage limits
 
