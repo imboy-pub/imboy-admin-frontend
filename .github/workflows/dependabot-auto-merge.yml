@@ -1,7 +1,7 @@
 # Dependabot automatic triage and merge policy
 #
-# Version updates are grouped once per package ecosystem (Bun and GitHub Actions).
-# fetch-metadata reports the highest SemVer update in a group:
+# Bun and GitHub Actions version updates share one multi-ecosystem group.
+# fetch-metadata reports the highest SemVer change in that consolidated PR:
 #   patch  -> approve, verify every required CI job for the exact head, then squash
 #   minor  -> approve + auto-approved label; human merge required
 #   major  -> needs-review; human review and merge required
@@ -43,8 +43,8 @@ jobs:
     timeout-minutes: 60
 
     steps:
-      # Dependabot config intentionally does not assign labels: missing labels must
-      # never prevent Dependabot from opening a PR. Create them after the PR exists.
+      # Dependabot config intentionally does not assign custom labels: missing labels
+      # must never prevent a PR from being opened. Create triage labels after it exists.
       - name: Ensure dependency labels exist
         env:
           REPO: ${{ github.repository }}
@@ -65,42 +65,37 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           # Keep commit verification enabled. Unsigned or non-bot commits fail closed.
 
-      - name: Label Bun dependency group
-        if: steps.meta.outputs.dependency-group == 'bun-weekly'
+      - name: Label consolidated multi-ecosystem group
+        if: steps.meta.outputs.dependency-group == 'weekly-dependencies'
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh pr edit "$PR_URL" --add-label "javascript"
+        run: |
+          gh pr edit "$PR_URL" --add-label "javascript"
+          gh pr edit "$PR_URL" --add-label "github-actions"
 
-      - name: Label GitHub Actions dependency group
-        if: steps.meta.outputs.dependency-group == 'github-actions-weekly'
-        env:
-          PR_URL: ${{ github.event.pull_request.html_url }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh pr edit "$PR_URL" --add-label "github-actions"
-
-      # Only a patch-only grouped update can enter the automatic merge path.
+      # Only a patch-only consolidated update can enter the automatic merge path.
       # A group containing a minor or major update is reported at that highest level.
       - name: Approve patch PR
         if: >-
-          (steps.meta.outputs.dependency-group == 'bun-weekly' ||
-           steps.meta.outputs.dependency-group == 'github-actions-weekly') &&
+          steps.meta.outputs.dependency-group == 'weekly-dependencies' &&
           steps.meta.outputs.update-type == 'version-update:semver-patch'
         run: |
-          gh pr review "$PR_URL" --approve --body "Auto-approved: grouped patch dependency update"
+          gh pr review "$PR_URL" --approve --body "Auto-approved: consolidated patch dependency update"
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Verify required CI and merge exact patch head
         if: >-
-          (steps.meta.outputs.dependency-group == 'bun-weekly' ||
-           steps.meta.outputs.dependency-group == 'github-actions-weekly') &&
+          steps.meta.outputs.dependency-group == 'weekly-dependencies' &&
           steps.meta.outputs.update-type == 'version-update:semver-patch'
         env:
           REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_GROUP: ${{ steps.meta.outputs.dependency-group }}
+          UPDATE_TYPE: ${{ steps.meta.outputs.update-type }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           python3 - <<'PY'
@@ -163,12 +158,13 @@ jobs:
                       and pr['head']['repo']['full_name'] == repo
                       and pr['head']['sha'] == sha):
                   raise RuntimeError('PR identity, state or head changed')
-              # Strict branch protection and required checks are enforced again by
-              # GitHub's merge API. The workflow token cannot read branch protection.
               return pr
 
 
           def main(repo, number, sha):
+              if (os.environ.get("EXPECTED_GROUP") != "weekly-dependencies"
+                      or os.environ.get("UPDATE_TYPE") != "version-update:semver-patch"):
+                  raise RuntimeError("Only verified patch updates in the weekly group may auto-merge")
               # No checkout/import of PR code. Never leave a deferred auto-merge request.
               deadline = time.monotonic() + 55 * 60
               while time.monotonic() < deadline:
@@ -199,19 +195,17 @@ jobs:
       # Minor updates are approved for review, but remain a human merge decision.
       - name: Approve minor PR
         if: >-
-          (steps.meta.outputs.dependency-group == 'bun-weekly' ||
-           steps.meta.outputs.dependency-group == 'github-actions-weekly') &&
+          steps.meta.outputs.dependency-group == 'weekly-dependencies' &&
           steps.meta.outputs.update-type == 'version-update:semver-minor'
         run: |
-          gh pr review "$PR_URL" --approve --body "Auto-approved: grouped minor dependency update. 需人工确认后合并。"
+          gh pr review "$PR_URL" --approve --body "Auto-approved: consolidated minor dependency update. 需人工确认后合并。"
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Label minor PR
         if: >-
-          (steps.meta.outputs.dependency-group == 'bun-weekly' ||
-           steps.meta.outputs.dependency-group == 'github-actions-weekly') &&
+          steps.meta.outputs.dependency-group == 'weekly-dependencies' &&
           steps.meta.outputs.update-type == 'version-update:semver-minor'
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
@@ -220,8 +214,7 @@ jobs:
 
       - name: Label major PR for review
         if: >-
-          (steps.meta.outputs.dependency-group == 'bun-weekly' ||
-           steps.meta.outputs.dependency-group == 'github-actions-weekly') &&
+          steps.meta.outputs.dependency-group == 'weekly-dependencies' &&
           steps.meta.outputs.update-type == 'version-update:semver-major'
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
@@ -231,8 +224,7 @@ jobs:
       # Security updates, ungrouped PRs and unknown update types are never auto-merged.
       - name: Label ungrouped or unsupported update for manual review
         if: >-
-          (steps.meta.outputs.dependency-group != 'bun-weekly' &&
-           steps.meta.outputs.dependency-group != 'github-actions-weekly') ||
+          steps.meta.outputs.dependency-group != 'weekly-dependencies' ||
           (steps.meta.outputs.update-type != 'version-update:semver-patch' &&
            steps.meta.outputs.update-type != 'version-update:semver-minor' &&
            steps.meta.outputs.update-type != 'version-update:semver-major')
