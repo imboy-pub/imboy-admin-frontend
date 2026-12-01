@@ -335,23 +335,137 @@ describe('toWidgetMessage 历史附件投影（CS-WGT-01）', () => {
   })
 })
 
-/** CS-WGT-01：附件内容授权代理（visit token 只走 header；URL 零凭证）。 */
-describe('fetchAssetContent 授权内容代理（CS-WGT-01）', () => {
-  it('GET /sessions/:id/assets/:asset/content：token 走 x-cs-visit-token 头、URL 零凭证、credentials omit、返回原始 Response', async () => {
-    const { requests, fetchImpl } = makeFetchResponder(withBootstrap(() => ({})))
+/** CS-WGT-01 / B01 §3 + GAP-1：附件内容 V3 下载直连（mint → S3 presigned GET）。
+ * mint 走同源信封（visit token 只走 header）；S3 走直连二进制面。 */
+describe('fetchAssetContent V3 下载直连（B01 §1/§3 + GAP-1）', () => {
+  const S3_GET_URL = 'https://s3.example.com/imboy/wgt/obj-1?X-Amz-Signature=sig-x'
+  const DOWNLOAD_PAYLOAD = { url: S3_GET_URL, expires_at: 1900000000, method: 'GET' }
+  const CONTENT_URL = `/api/v1/cs/widget/sessions/72057594037927936/assets/72057594037928101/content?installation_id=${INSTALLATION_ID}`
+
+  /** 双相替身：同源路径回 JSON 信封（payload 按 URL 分派）；S3 URL 回二进制/status。 */
+  function makeTwoPhaseFetcher(opts: {
+    mintPayload?: unknown
+    mintStatus?: number
+    s3Statuses?: number[]
+  } = {}) {
+    const requests: RecordedRequest[] = []
+    let s3Calls = 0
+    const s3Statuses = opts.s3Statuses ?? [200]
+    const fetchImpl = (async (input: string | URL, init?: RequestInit): Promise<Response> => {
+      const url = String(input)
+      const recorded: RecordedRequest = { url, init: (init ?? {}) as RequestInit }
+      requests.push(recorded)
+      if (url.startsWith('https://')) {
+        const status = s3Statuses[Math.min(s3Calls, s3Statuses.length - 1)]
+        s3Calls += 1
+        return new Response(new Uint8Array([1, 2, 3]), {
+          status,
+          headers: { 'Content-Type': 'application/octet-stream' },
+        })
+      }
+      if (url.endsWith('/bootstrap')) {
+        return new Response(JSON.stringify({ code: 0, msg: 'ok', payload: BOOTSTRAP_PAYLOAD }), {
+          status: 200, headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      const mintStatus = opts.mintStatus ?? 200
+      if (mintStatus !== 200) {
+        return new Response(JSON.stringify({ code: 1540, msg: 'revoked' }), {
+          status: mintStatus, headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      return new Response(JSON.stringify({ code: 0, msg: 'ok', payload: opts.mintPayload ?? DOWNLOAD_PAYLOAD }), {
+        status: 200, headers: { 'Content-Type': 'application/json' },
+      })
+    }) as typeof fetch
+    return { requests, fetchImpl }
+  }
+
+  async function boot(fetchImpl: typeof fetch) {
     const api = new WidgetApiClient(fetchImpl)
     await api.bootstrap({ publicWidgetId: '72057594037928001', subjectId: 's1' })
+    return api
+  }
+
+  it('mint：token 走 x-cs-visit-token 头、URL 零凭证；直连：credentials omit + redirect error + 零业务头', async () => {
+    const { requests, fetchImpl } = makeTwoPhaseFetcher()
+    const api = await boot(fetchImpl)
     const response = await api.fetchAssetContent('72057594037927936', '72057594037928101', SCOPE)
-    const request = requests.at(-1)
-    expect(request?.url).toBe(
-      `/api/v1/cs/widget/sessions/72057594037927936/assets/72057594037928101/content?installation_id=${INSTALLATION_ID}`
-    )
-    expect(request?.init.method).toBe('GET')
-    expect((request?.init.headers as Record<string, string>)['x-cs-visit-token']).toBe('e2e-visit-token-stub')
-    expect(request?.init.credentials).toBe('omit')
-    expect(/token/i.test(String(request?.url))).toBe(false)
-    // 原始 Response 透传（二进制流由调用方消费；不经 JSON 信封面）
     expect(response.ok).toBe(true)
+    expect(requests).toHaveLength(3)
+    const mint = requests[1]!
+    expect(mint.url).toBe(CONTENT_URL)
+    expect(mint.init.method).toBe('GET')
+    expect((mint.init.headers as Record<string, string>)['x-cs-visit-token']).toBe('e2e-visit-token-stub')
+    expect(mint.init.credentials).toBe('omit')
+    expect(/token/i.test(mint.url)).toBe(false)
+    const s3 = requests[2]!
+    expect(s3.url).toBe(S3_GET_URL)
+    expect(s3.init.method).toBe('GET')
+    expect(s3.init.credentials).toBe('omit')
+    expect(s3.init.redirect).toBe('error')
+    const s3Headers = s3.init.headers as Record<string, string>
+    expect(s3Headers['x-cs-visit-token']).toBeUndefined()
+    expect(s3Headers.Authorization).toBeUndefined()
+    expect(s3.url).not.toContain('e2e-visit-token-stub')
+  })
+
+  it('载荷缺 url（旧代理合同未升级）→ fail-closed，不发 S3 请求（无静默代理回退）', async () => {
+    const { requests, fetchImpl } = makeTwoPhaseFetcher({ mintPayload: { blob_ref: 'legacy' } })
+    const api = await boot(fetchImpl)
+    await expect(api.fetchAssetContent('72057594037927936', '72057594037928101', SCOPE))
+      .rejects.toBeInstanceOf(WidgetApiError)
+    // bootstrap + mint；无 S3 第二跳。
+    expect(requests).toHaveLength(2)
+  })
+
+  it('GAP-1：S3 400（Garage 过期 "Date is too old"）→ 重 mint 重试一次后成功', async () => {
+    const { requests, fetchImpl } = makeTwoPhaseFetcher({ s3Statuses: [400, 200] })
+    const api = await boot(fetchImpl)
+    const response = await api.fetchAssetContent('72057594037927936', '72057594037928101', SCOPE)
+    expect(response.ok).toBe(true)
+    // bootstrap + mint×2 + S3×2；首跳 4xx 只触发重签，不冒泡业务错误。
+    expect(requests).toHaveLength(5)
+    expect(requests.filter((r) => r.url === CONTENT_URL)).toHaveLength(2)
+  })
+
+  it('GAP-1：S3 重签后仍 4xx → 403/404 冒泡；404 不重签', async () => {
+    // 重签后仍 403 → 冒泡 403（bootstrap + mint×2 + S3×2 = 5 请求）。
+    const retry403 = makeTwoPhaseFetcher({ s3Statuses: [403, 403] })
+    const api403 = await boot(retry403.fetchImpl)
+    try {
+      await api403.fetchAssetContent('72057594037927936', '72057594037928101', SCOPE)
+      throw new Error('should have thrown')
+    } catch (error) {
+      expect(error).toBeInstanceOf(WidgetApiError)
+      expect((error as WidgetApiError).status).toBe(403)
+    }
+    expect(retry403.requests).toHaveLength(5)
+
+    // 404（对象已删）：不重签 → bootstrap + mint×1 + S3×1 = 3 请求，冒泡 404。
+    const gone404 = makeTwoPhaseFetcher({ s3Statuses: [404] })
+    const api404 = await boot(gone404.fetchImpl)
+    try {
+      await api404.fetchAssetContent('72057594037927936', '72057594037928101', SCOPE)
+      throw new Error('should have thrown')
+    } catch (error) {
+      expect(error).toBeInstanceOf(WidgetApiError)
+      expect((error as WidgetApiError).status).toBe(404)
+    }
+    expect(gone404.requests).toHaveLength(3)
+  })
+
+  it('mint 失败（403 信封 revoked）→ WidgetApiError 冒泡，无 S3 请求', async () => {
+    const { requests, fetchImpl } = makeTwoPhaseFetcher({ mintStatus: 403 })
+    const api = await boot(fetchImpl)
+    try {
+      await api.fetchAssetContent('72057594037927936', '72057594037928101', SCOPE)
+      throw new Error('should have thrown')
+    } catch (error) {
+      expect(error).toBeInstanceOf(WidgetApiError)
+      expect((error as WidgetApiError).status).toBe(403)
+    }
+    expect(requests.filter((r) => r.url.startsWith('https://'))).toHaveLength(0)
   })
 
   it('HTTP 200 JSON 错误信封不得作为文件返回', async () => {
@@ -362,7 +476,7 @@ describe('fetchAssetContent 授权内容代理（CS-WGT-01）', () => {
       .rejects.toBeInstanceOf(WidgetApiError)
   })
 
-  it('非 2xx → WidgetApiError 且携带 HTTP status（fail-closed，不伪成功）', async () => {
+  it('非 2xx mint → WidgetApiError 且携带 HTTP status（fail-closed，不伪成功）', async () => {
     const fetchImpl = (async () => ({ ok: false, status: 404 })) as unknown as typeof fetch
     const api = new WidgetApiClient(fetchImpl)
     await api.bootstrap({ publicWidgetId: '72057594037928001', subjectId: 's1' }).catch(() => undefined)

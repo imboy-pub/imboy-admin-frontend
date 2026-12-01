@@ -376,3 +376,149 @@ export async function resumeUpload(input: {
 export function attachmentDispatchUnknown(row: UploadCheckpoint): boolean {
   return row.phase === 'confirmed' && row.dispatchState !== 'ready'
 }
+
+// ===========================================================================
+// V3 下载直连合同（B01 冻结 §1/§3，2026-11-30）
+//   受控下载端点载荷：{"url": <S3 presigned GET>, "expires_at": <unix sec>,
+//   "method": "GET"}；客户端 fetch 直连 S3——credentials 'omit'、
+//   redirect 'error'、零业务凭据（JWT/Cookie/visit token/Authorization）。
+//   signed URL 不落 journal/localStorage/日志；expires_at 先到先失效；
+//   同源代理 Blob 回退已退役：载荷缺 url 即 fail-closed（无静默回退）。
+// ===========================================================================
+
+/** 受控下载载荷投影（mint 端点响应 payload；与上传 DirectUploadGrant 对偶）。 */
+export type S3DownloadGrant = {
+  kind: 's3_get'
+  method: 'GET'
+  url: string
+  /** unix 秒；后端未下发 → null（客户端不自行延长/猜测 TTL）。 */
+  expiresAt: number | null
+}
+
+export type S3DownloadErrorReason = 'expired' | 'forbidden' | 'http' | 'network' | 'invalid'
+
+/** S3 直连下载错误：reason 是唯一可信分类；message 不含 URL/签名串（防泄漏）。 */
+export class S3DownloadError extends Error {
+  readonly reason: S3DownloadErrorReason
+  readonly status: number | null
+
+  constructor(reason: S3DownloadErrorReason, message: string, status: number | null = null) {
+    super(message)
+    this.name = 'S3DownloadError'
+    this.reason = reason
+    this.status = status
+  }
+}
+
+/** S3 GET 目标门（与 assertS3UploadTarget 同款纪律）：https（本地
+ * localhost/127.0.0.1 允许 http）、无内嵌凭证、无 hash 片段、无反斜杠。 */
+export function assertS3DownloadTarget(url: string): void {
+  let target: URL
+  try {
+    target = new URL(url)
+  } catch {
+    throw new S3DownloadError('invalid', 'S3 下载目标不是合法 URL')
+  }
+  const isLocalHttp = target.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(target.hostname)
+  if ((target.protocol !== 'https:' && !isLocalHttp) || target.username || target.password || target.hash
+    || url.trim() !== url || url.includes('\\')) throw new S3DownloadError('invalid', 'S3 下载目标非法')
+}
+
+/** 受控下载载荷 → S3DownloadGrant（fail-closed：形状非法即 throw，不猜不回退）。 */
+export function parseS3DownloadGrant(raw: unknown): S3DownloadGrant {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    throw new S3DownloadError('invalid', '下载载荷形状非法（缺直连 URL，代理回退已移除）')
+  }
+  const row = raw as Record<string, unknown>
+  if (row.method !== undefined && row.method !== 'GET') {
+    throw new S3DownloadError('invalid', '下载载荷 method 非法（必须 GET）')
+  }
+  if (typeof row.url !== 'string' || row.url.length === 0) {
+    throw new S3DownloadError('invalid', '下载载荷缺少直连 URL（后端合同未升级，无代理回退）')
+  }
+  assertS3DownloadTarget(row.url)
+  const expiresRaw = row.expires_at
+  if (expiresRaw !== undefined && expiresRaw !== null
+    && (typeof expiresRaw !== 'number' || !Number.isSafeInteger(expiresRaw) || expiresRaw <= 0)) {
+    throw new S3DownloadError('invalid', '下载载荷 expires_at 非法')
+  }
+  const expiresAt = typeof expiresRaw === 'number' ? expiresRaw : null
+  return { kind: 's3_get', method: 'GET', url: row.url, expiresAt }
+}
+
+/** expires_at 先到先失效（未下发 expires_at → 客户端不猜过期）。 */
+export function isS3GrantExpired(grant: S3DownloadGrant, nowSec: number = Math.floor(Date.now() / 1000)): boolean {
+  return grant.expiresAt !== null && nowSec >= grant.expiresAt
+}
+
+type DownloadFetchLike = (_url: string, _init: RequestInit) => Promise<Response>
+
+/**
+ * S3 presigned GET 直连（B01 §3 硬合同）：credentials 'omit'、redirect
+ * 'error'、请求只带 Accept——绝不发 Cookie/JWT/visit token/业务 Authorization。
+ * 发起前本地校验 expires_at；非 2xx → S3DownloadError（403 → forbidden，
+ * 语义：授权窗口已过期或 ACL 已撤，调用方应重新 mint，不回退代理）。
+ */
+export async function fetchS3Download(
+  grant: S3DownloadGrant,
+  options: { signal?: AbortSignal; fetchImpl?: DownloadFetchLike; nowSec?: number } = {},
+): Promise<Response> {
+  if (grant.kind !== 's3_get' || grant.method !== 'GET') {
+    throw new S3DownloadError('invalid', '下载 grant 形状非法')
+  }
+  if (isS3GrantExpired(grant, options.nowSec)) {
+    throw new S3DownloadError('expired', '存储授权窗口已过期，请重新获取')
+  }
+  const doFetch = options.fetchImpl ?? ((url: string, init: RequestInit) => fetch(url, init))
+  let response: Response
+  try {
+    response = await doFetch(grant.url, {
+      method: grant.method,
+      credentials: 'omit',
+      redirect: 'error',
+      headers: { Accept: 'application/octet-stream, */*' },
+      signal: options.signal,
+    })
+  } catch (error: unknown) {
+    if (error instanceof S3DownloadError) throw error
+    // lib 目标为 ES2020（无 Error cause 选项），以属性赋值附挂原始错误
+    const wrapped = new S3DownloadError('network', '存储连接失败')
+    Object.assign(wrapped, { cause: error })
+    throw wrapped
+  }
+  if (!response.ok) {
+    if (response.status === 403) {
+      throw new S3DownloadError('forbidden', '存储授权已失效或被撤回，请重新获取', 403)
+    }
+    throw new S3DownloadError('http', `存储返回 HTTP ${response.status}`, response.status)
+  }
+  return response
+}
+
+/**
+ * V3 下载直连 + GAP-1 重签（B01 §3 + B4 Garage 实桶探针证据，2026-11-30）：
+ * Garage 对过期 presigned URL 返回 **400 "Date is too old"**（非 AWS 式 403）。
+ * 因此 S3 GET 的**任意 4xx**（400/403/410…，除 404=对象已删，重签无意义）
+ * 与本地 expires_at 预检过期均视为「URL 失效」→ 重新向 backend mint →
+ * **重试一次**；重 mint 后仍失败才冒泡（5xx/网络失败不重试，直接冒泡）。
+ * S3 侧 4xx 只触发重 mint，不冒泡成业务错误；backend mint 信封的
+ * revoked/expired/forbidden 语义码原样冒泡（合同 §1）。
+ */
+export async function fetchS3DownloadWithRemint(
+  mint: () => Promise<S3DownloadGrant>,
+  options: { signal?: AbortSignal; fetchImpl?: DownloadFetchLike; nowSec?: number } = {},
+): Promise<Response> {
+  let grant = await mint()
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await fetchS3Download(grant, options)
+    } catch (error: unknown) {
+      if (!(error instanceof S3DownloadError)) throw error
+      const urlInvalid = error.reason === 'expired' || error.reason === 'forbidden'
+        || (error.reason === 'http' && error.status !== null
+          && error.status >= 400 && error.status < 500 && error.status !== 404)
+      if (!urlInvalid || attempt >= 1) throw error
+    }
+    grant = await mint()
+  }
+}

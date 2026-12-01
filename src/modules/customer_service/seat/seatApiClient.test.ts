@@ -7,14 +7,19 @@
  * - A03 token 卫生：JWT 不进 URL；session_token 仅 status/subscribe 查询串
  *   allowlist；错误消息/URL 脱敏；
  * - A05 合同：{code,msg,payload} 信封、TSID 精度保护解析、错误分类；
- * - CS-WEB-01：requestBlob 附件内容端点（原始字节流非信封；Bearer 头 +
- *   credentials omit；401/403/404 分类；域外路径拒绝）。
+ * - V3 下载直连 + GAP-1 重签（B01 §3 + B4 Garage 实桶证据）：downloadObject
+ *   S3 presigned GET 直连（credentials omit + redirect error + 零
+ *   Authorization；S3 任意 4xx（Garage 过期=400）→ 重 mint 重试一次，仍失败
+ *   才冒泡；404=对象已删不重签；expires_at 本地预检；403→forbidden /
+ *   404→not_found 映射；JSON 信封 fail-closed）。
+ *   mint 路径（Bearer/域门/workspace query）由 workbenchApi 测试覆盖。
  * - REVIEW-2 凭据卫生锁定（评审无发现项 → 防回归测试化）：全部出站通道
- *   （JSON request / SSE fetch 流 / 资产 content 读回 / 裸 PUT 上传）每条请求
+ *   （JSON request / SSE fetch 流 / 资产下载直连 / 裸 PUT 上传）每条请求
  *   credentials:'omit'；有 token 时 Authorization: Bearer 形状正确且 URL 与
- *   body 均不含 JWT；token 类查询键仅 status/subscribe allowlist；redact
- *   家族脱敏。注：SSE fetch 流实现位于 seatSseClient.ts（SeatEventStream），
- *   本文件按真实代码路径将其纳入同一凭据卫生断言面。
+ *   body 均不含 JWT（对象存储通道零 Authorization）；token 类查询键仅
+ *   status/subscribe allowlist；redact 家族脱敏。注：SSE fetch 流实现位于
+ *   seatSseClient.ts（SeatEventStream），本文件按真实代码路径将其纳入同一
+ *   凭据卫生断言面。
  */
 import { afterEach, describe, expect, it } from 'bun:test'
 import {
@@ -28,7 +33,11 @@ import { isSeatApiError, SeatApiError } from './errors'
 import { seatTokenVault } from './seatAuthStore'
 import { SeatEventStream } from './seatSseClient'
 import { toSeatAssetConfirmResult } from './workbench/contract'
-import { parseUploadDescriptor, type DirectUploadGrant } from '@/lib/attachmentUploadJournal'
+import {
+  parseUploadDescriptor,
+  type DirectUploadGrant,
+  type S3DownloadGrant,
+} from '@/lib/attachmentUploadJournal'
 
 const SIGNED_HEADERS = { 'content-type': 'application/octet-stream', 'x-amz-checksum-sha256': 'A'.repeat(43) + '=' }
 const S3_URL = 'https://store.example/imboy/eb/1/obj-1?X-Amz-Signature=sig-1'
@@ -241,58 +250,136 @@ describe('A05 信封与 TSID 解析', () => {
   })
 })
 
-describe('CS-WEB-01 requestBlob（附件 content 端点；二进制非信封）', () => {
-  const CONTENT_PATH = '/enterprise/organizations/123/assets/456/content'
+describe('V3 下载直连 downloadObject（B01 §3 + GAP-1：S3 presigned GET 直连 + 重签）', () => {
+  const S3_GET_URL = 'https://store.example/imboy/eb/1/obj-1?X-Amz-Signature=sig-dl'
+  const DOWNLOAD_GRANT: S3DownloadGrant = { kind: 's3_get', method: 'GET', url: S3_GET_URL, expiresAt: null }
   const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 
-  function blobResponder(status: number, body?: BodyInit): ReturnType<typeof makeFetch> {
-    return makeFetch(() => new Response(body ?? PNG_BYTES.slice(), { status }))
+  function downloadResponder(statusByCall: number[], contentType = 'application/octet-stream'): ReturnType<typeof makeFetch> {
+    let call = 0
+    return makeFetch(() => {
+      const status = statusByCall[Math.min(call, statusByCall.length - 1)]
+      call += 1
+      return new Response(PNG_BYTES.slice(), { status, headers: { 'Content-Type': contentType } })
+    })
   }
 
-  it('成功 → Blob；Bearer 只进 Authorization 头；credentials omit；URL 不含 token', async () => {
+  function mintCounter(grant: S3DownloadGrant): { mint: () => Promise<S3DownloadGrant>; count: () => number } {
+    let n = 0
+    return {
+      mint: async () => {
+        n += 1
+        return grant
+      },
+      count: () => n,
+    }
+  }
+
+  it('成功 → Blob；credentials omit + redirect error；零 Authorization（已登录也不发）；URL 即 grant.url', async () => {
     seatTokenVault.setToken('aa.bb.cc')
-    const { calls, fetchImpl } = blobResponder(200)
+    const { calls, fetchImpl } = downloadResponder([200])
     const client = new SeatApiClient({ fetchImpl, getToken: () => seatTokenVault.getToken() })
-    const blob = await client.requestBlob(CONTENT_PATH)
+    const { mint, count } = mintCounter(DOWNLOAD_GRANT)
+    const blob = await client.downloadObject(mint)
     expect(blob.size).toBe(PNG_BYTES.length)
+    expect(count()).toBe(1)
     expect(calls).toHaveLength(1)
+    expect(calls[0]?.url).toBe(S3_GET_URL)
     const init = calls[0]?.init as RequestInit
     expect(init.method).toBe('GET')
     expect(init.credentials).toBe('omit')
-    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer aa.bb.cc')
-    expect(calls[0]?.url).toBe(`/api/v1/seat${CONTENT_PATH}`)
+    expect(init.redirect).toBe('error')
+    const headers = init.headers as Record<string, string>
+    expect(headers.Authorization).toBeUndefined()
+    expect(headers.Cookie).toBeUndefined()
+    // Bearer 形状凭据绝不随行到对象存储（URL 也不含 JWT）。
     expect(calls[0]?.url).not.toContain('aa.bb.cc')
   })
 
-  it('HTTP 200 JSON 错误信封不得保存成附件', async () => {
-    const { fetchImpl } = makeFetch(() => new Response('{"code":902,"msg":"rejected","payload":{}}', {
+  it('GAP-1：S3 400（Garage 过期 "Date is too old"）→ 重 mint 重试一次后成功', async () => {
+    const { calls, fetchImpl } = downloadResponder([400, 200])
+    const client = new SeatApiClient({ fetchImpl })
+    const { mint, count } = mintCounter(DOWNLOAD_GRANT)
+    const blob = await client.downloadObject(mint)
+    expect(blob.size).toBe(PNG_BYTES.length)
+    // 首跳 4xx 只触发重签：mint 2 次 + S3 2 次，不冒泡业务错误。
+    expect(count()).toBe(2)
+    expect(calls).toHaveLength(2)
+  })
+
+  it('GAP-1：S3 403（授权失效/ACL 撤）→ 重 mint 重试；重签后仍 403 才冒泡 forbidden', async () => {
+    const { calls, fetchImpl } = downloadResponder([403, 403])
+    const client = new SeatApiClient({ fetchImpl })
+    const { mint, count } = mintCounter(DOWNLOAD_GRANT)
+    let thrown: unknown = null
+    try {
+      await client.downloadObject(mint)
+    } catch (error) {
+      thrown = error
+    }
+    expect(isSeatApiError(thrown)).toBe(true)
+    expect((thrown as { kind: string }).kind).toBe('forbidden')
+    expect(count()).toBe(2)
+    expect(calls).toHaveLength(2)
+    expect((thrown as Error).message).not.toContain('X-Amz-Signature')
+  })
+
+  it('GAP-1：本地 expires_at 预检过期 → 重签一次（新 grant 未过期）后成功', async () => {
+    const { calls, fetchImpl } = downloadResponder([200, 200])
+    const client = new SeatApiClient({ fetchImpl })
+    const expired: S3DownloadGrant = { ...DOWNLOAD_GRANT, expiresAt: Math.floor(Date.now() / 1000) - 1 }
+    let mints = 0
+    const blob = await client.downloadObject(async () => {
+      mints += 1
+      return mints === 1 ? expired : DOWNLOAD_GRANT
+    })
+    expect(blob.size).toBe(PNG_BYTES.length)
+    expect(mints).toBe(2)
+    // 首跳在本地预检被拒：仅第二次（有效 grant）发 S3 请求。
+    expect(calls).toHaveLength(1)
+  })
+
+  it('S3 404（对象已删）→ 不重签直接 not_found（重签无意义）', async () => {
+    const { calls, fetchImpl } = downloadResponder([404])
+    const client = new SeatApiClient({ fetchImpl })
+    const { mint, count } = mintCounter(DOWNLOAD_GRANT)
+    let thrown: unknown = null
+    try {
+      await client.downloadObject(mint)
+    } catch (error) {
+      thrown = error
+    }
+    expect(isSeatApiError(thrown)).toBe(true)
+    expect((thrown as { kind: string }).kind).toBe('not_found')
+    expect(count()).toBe(1)
+    expect(calls).toHaveLength(1)
+  })
+
+  it('S3 5xx 不重签 → server 分类', async () => {
+    const { calls, fetchImpl } = downloadResponder([503])
+    const client = new SeatApiClient({ fetchImpl })
+    const { mint, count } = mintCounter(DOWNLOAD_GRANT)
+    let thrown: unknown = null
+    try {
+      await client.downloadObject(mint)
+    } catch (error) {
+      thrown = error
+    }
+    expect(isSeatApiError(thrown)).toBe(true)
+    expect((thrown as { kind: string }).kind).toBe('server')
+    expect(count()).toBe(1)
+    expect(calls).toHaveLength(1)
+  })
+
+  it('S3 返回 JSON 信封不得保存成附件（invalid_response）', async () => {
+    const { fetchImpl } = makeFetch(() => new Response('{"code":902,"msg":"rejected"}', {
       status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' },
     }))
     const client = new SeatApiClient({ fetchImpl })
-    await expect(client.requestBlob(CONTENT_PATH)).rejects.toBeInstanceOf(SeatApiError)
+    await expect(client.downloadObject(async () => DOWNLOAD_GRANT)).rejects.toMatchObject({ kind: 'invalid_response' })
   })
 
-  it('401/403/404 → 对应分类（HTTP 状态即权威；message 不带 URL）', async () => {
-    for (const [status, kind] of [
-      [401, 'unauthorized'],
-      [403, 'forbidden'],
-      [404, 'not_found'],
-    ] as const) {
-      const { fetchImpl } = blobResponder(status, `{"code":${status},"msg":"rejected","payload":{}}`)
-      const client = new SeatApiClient({ fetchImpl })
-      let thrown: unknown = null
-      try {
-        await client.requestBlob(CONTENT_PATH)
-      } catch (error) {
-        thrown = error
-      }
-      expect(isSeatApiError(thrown)).toBe(true)
-      expect((thrown as { kind: string }).kind).toBe(kind)
-      expect((thrown as Error).message).not.toContain(CONTENT_PATH)
-    }
-  })
-
-  it('网络失败 / blob 读取失败 → network 分类', async () => {
+  it('网络失败 → network 分类', async () => {
     const client = new SeatApiClient({
       fetchImpl: async () => {
         throw new TypeError('failed to fetch')
@@ -300,24 +387,11 @@ describe('CS-WEB-01 requestBlob（附件 content 端点；二进制非信封）'
     })
     let thrown: unknown = null
     try {
-      await client.requestBlob(CONTENT_PATH)
+      await client.downloadObject(async () => DOWNLOAD_GRANT)
     } catch (error) {
       thrown = error
     }
     expect((thrown as { kind: string }).kind).toBe('network')
-  })
-
-  it('域外路径（/api/adm）拒绝且不发请求', async () => {
-    const { calls, fetchImpl } = blobResponder(200)
-    const client = new SeatApiClient({ fetchImpl })
-    let thrown: unknown = null
-    try {
-      await client.requestBlob('/adm/organizations')
-    } catch (error) {
-      thrown = error
-    }
-    expect(isSeatApiError(thrown)).toBe(true)
-    expect(calls).toHaveLength(0)
   })
 })
 
@@ -459,11 +533,11 @@ describe('CS-WEB-02 putUploadObject（裸 PUT 上传通道；direct grant 下发
  *    allowlist 内；其余路径带该类键的构造在发请求前被拒；
  * 4. redactSeatUrl：token 类键值一律替换为 ***，值不出现在输出。
  *
- * 通道盘点（真实代码）：request（JSON API）、requestBlob（资产 content 读回）、
- * putUploadObject（对象存储裸 PUT；V3-C04 direct 后 S3-only——grant 签名头、
- * 零 Authorization/Cookie）、SeatEventStream（SSE fetch 流；实现在 seatSseClient.ts，
- * 此处纳入同一断言面）。无 token 时 SSE fail-closed 不发请求，已在
- * seatSseClient.test.ts 锁定，此处不重复。
+ * 通道盘点（真实代码）：request（JSON API）、downloadObject（V3 资产下载
+ * S3 直连 + GAP-1 重签）、putUploadObject（对象存储裸 PUT；V3-C04 direct 后
+ * S3-only——grant 签名头、零 Authorization/Cookie）、SeatEventStream（SSE
+ * fetch 流；实现在 seatSseClient.ts，此处纳入同一断言面）。无 token 时 SSE
+ * fail-closed 不发请求，已在 seatSseClient.test.ts 锁定，此处不重复。
  */
 describe('REVIEW-2 凭据卫生锁定（全通道系统断言）', () => {
   const GUARD_JWT = 'REVIEW2guard.hdgJWTsig.bodynever'
@@ -484,15 +558,16 @@ describe('REVIEW-2 凭据卫生锁定（全通道系统断言）', () => {
     }
   })
 
-  it('通道2 资产 content 读回（requestBlob）：credentials omit；Bearer 只进 Authorization 头；URL 不含 JWT', async () => {
+  it('通道2 资产下载直连（downloadObject）：credentials omit；零 Authorization；URL 不含 JWT', async () => {
     seatTokenVault.setToken(GUARD_JWT)
     const { calls, fetchImpl } = makeFetch(() => new Response(new Uint8Array([1, 2, 3]), { status: 200 }))
     const client = new SeatApiClient({ fetchImpl, getToken: () => seatTokenVault.getToken() })
-    await client.requestBlob('/enterprise/organizations/1/assets/2/content')
+    await client.downloadObject(async () => ({ kind: 's3_get', method: 'GET', url: S3_URL, expiresAt: null }))
     expect(calls).toHaveLength(1)
     const init = calls[0]?.init as RequestInit
     expect(init.credentials).toBe('omit')
-    expect((init.headers as Record<string, string>).Authorization).toBe(`Bearer ${GUARD_JWT}`)
+    expect(init.redirect).toBe('error')
+    expect((init.headers as Record<string, string>).Authorization).toBeUndefined()
     expect(calls[0]?.url).not.toContain(GUARD_JWT)
   })
 

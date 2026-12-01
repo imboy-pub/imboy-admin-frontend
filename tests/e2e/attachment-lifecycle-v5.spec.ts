@@ -285,7 +285,12 @@ async function breakLocalStorageWrites(page: Page): Promise<void> {
   })
 }
 
-/** 授权内容链路字节复核（driver 真实对象状态断言；护照 JWT 鉴权，不经物理存储路径）。 */
+/**
+ * 授权内容链路字节复核（driver 真实对象状态断言；护照 JWT 鉴权，不经物理存储路径）。
+ * V3 下载直连过渡兼容（B01 §1 + GAP-1）：content 端点若已升级为 60s 授权载荷
+ * 信封（JSON {payload:{url, expires_at, method:'GET'}}）→ 跟随 presigned URL
+ * 直连取字节（credentials omit，零业务头）；旧后端（同源原始字节流）直接消费。
+ */
 async function fetchSeatAssetContent(
   seatJwt: string, assetId: string, rangeHeader?: string,
 ): Promise<{ sha256: string | null; bytes: number; status: number }> {
@@ -298,11 +303,27 @@ async function fetchSeatAssetContent(
   if (!res.ok && res.status !== 206) {
     throw new Error(`asset content HTTP ${res.status}（授权内容链路失败）`)
   }
-  const buf = new Uint8Array(await res.arrayBuffer())
+  const contentType = res.headers.get('content-type') ?? ''
+  let direct = res
+  let directStatus = res.status
+  if (contentType.includes('application/json')) {
+    // V3 mint 信封：载荷 {url, expires_at, method} → S3 presigned GET 直连。
+    const envelope = (await res.json()) as { payload?: { url?: unknown; method?: unknown } }
+    const url = envelope.payload?.url
+    if (typeof url !== 'string' || url.length === 0) {
+      throw new Error('asset content mint payload missing url（V3 载荷合同失败）')
+    }
+    direct = await fetch(url, { credentials: 'omit', redirect: 'error' })
+    if (!direct.ok) {
+      throw new Error(`asset direct GET HTTP ${direct.status}（存储授权窗失败，含 Garage 过期=400）`)
+    }
+    directStatus = 200
+  }
+  const buf = new Uint8Array(await direct.arrayBuffer())
   return {
     sha256: rangeHeader === undefined ? sha256Hex(buf) : null,
     bytes: buf.byteLength,
-    status: res.status,
+    status: directStatus,
   }
 }
 

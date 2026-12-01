@@ -1,7 +1,20 @@
 import { installAttachmentLocksShim } from '@/test/attachmentJournalFixture'
 installAttachmentLocksShim()
 import { afterAll, describe, expect, it } from 'bun:test'
-import { parseUploadSession, resumeUpload, uploadJournal, type DirectUploadGrant, type UploadSession } from './attachmentUploadJournal'
+import {
+  parseUploadSession,
+  resumeUpload,
+  uploadJournal,
+  assertS3DownloadTarget,
+  fetchS3Download,
+  fetchS3DownloadWithRemint,
+  isS3GrantExpired,
+  parseS3DownloadGrant,
+  S3DownloadError,
+  type DirectUploadGrant,
+  type S3DownloadGrant,
+  type UploadSession,
+} from './attachmentUploadJournal'
 
 // journal key 的读取顺序是 globalThis.location?.origin 优先；bun 单进程连跑全部
 // 测试文件，此处 define 的假 location 若不恢复会泄漏给后续 JSDOM 环境的测试文件
@@ -275,5 +288,195 @@ describe('atomic confirmed message retarget', () => {
     await expect(f.journal.retarget(f.row.journalId, f.row.clientMsgId, f.row.clientUploadId, 'other')).rejects.toThrow()
     await f.journal.save({ ...f.row, dispatchState: 'dispatch_intent' })
     await expect(f.journal.retarget(f.row.journalId, f.row.clientMsgId, f.row.clientUploadId, 'next')).rejects.toThrow()
+  })
+})
+
+// ===========================================================================
+// V3 下载直连合同（B01 §1/§3 + GAP-1 重签，2026-11-30）
+// ===========================================================================
+
+const DL_URL = 'https://objects.example.test/bucket/eb/obj-1?X-Amz-Expires=60'
+
+function downloadGrant(expiresAt: number | null = 1900000000): S3DownloadGrant {
+  return { kind: 's3_get', method: 'GET', url: DL_URL, expiresAt }
+}
+
+describe('V3 下载直连合同（parseS3DownloadGrant fail-closed）', () => {
+  it('合法载荷 {url, expires_at, method:"GET"} → grant 投影', () => {
+    const grant = parseS3DownloadGrant({ url: DL_URL, expires_at: 1900000000, method: 'GET' })
+    expect(grant).toEqual({ kind: 's3_get', method: 'GET', url: DL_URL, expiresAt: 1900000000 })
+    // 缺省 method/expires_at（有界兼容）仍接受
+    expect(parseS3DownloadGrant({ url: DL_URL })).toEqual({ kind: 's3_get', method: 'GET', url: DL_URL, expiresAt: null })
+  })
+
+  for (const [label, payload] of [
+    ['缺 url（旧代理 Blob 合同）', { expires_at: 1900000000, method: 'GET' }],
+    ['method 非 GET', { url: DL_URL, method: 'POST' }],
+    ['目标非 https', { url: 'http://objects.example.test/x', method: 'GET' }],
+    ['目标带内嵌凭证', { url: 'https://user:pass@objects.example.test/x', method: 'GET' }],
+    ['目标带 hash 片段', { url: `${DL_URL}#frag`, method: 'GET' }],
+    ['目标带反斜杠', { url: 'https://objects.example.test\\evil', method: 'GET' }],
+    ['expires_at 形状非法', { url: DL_URL, expires_at: 'soon', method: 'GET' }],
+    ['载荷非对象', 'blob-bytes'],
+    ['载荷为数组', [DL_URL]],
+  ] as const) {
+    it(`拒绝非法载荷：${label}`, () => {
+      expect(() => parseS3DownloadGrant(payload)).toThrow(S3DownloadError)
+    })
+  }
+
+  it('assertS3DownloadTarget：localhost http 放行（本地 REAL_LOCAL），URL 解析失败即拒', () => {
+    expect(() => assertS3DownloadTarget('http://localhost:3900/bucket/x')).not.toThrow()
+    expect(() => assertS3DownloadTarget('http://127.0.0.1:3900/bucket/x')).not.toThrow()
+    expect(() => assertS3DownloadTarget('not a url')).toThrow(S3DownloadError)
+  })
+
+  it('isS3GrantExpired：expires_at 先到先失效；未下发不猜过期', () => {
+    expect(isS3GrantExpired(downloadGrant(1000), 1000)).toBe(true)
+    expect(isS3GrantExpired(downloadGrant(1000), 999)).toBe(false)
+    expect(isS3GrantExpired(downloadGrant(null), 9_999_999_999)).toBe(false)
+  })
+})
+
+describe('fetchS3Download（B01 §3 头合同）', () => {
+  function captureFetch(status = 200) {
+    const inits: RequestInit[] = []
+    return {
+      inits,
+      fetchImpl: async (_url: string, init: RequestInit) => {
+        inits.push(init)
+        return new Response(new Uint8Array([1, 2, 3]), { status, headers: { 'Content-Type': 'application/octet-stream' } })
+      },
+    }
+  }
+
+  it('直连头合同：credentials omit + redirect error + 仅 Accept（零 Cookie/JWT/visit token/Authorization）', async () => {
+    const { inits, fetchImpl } = captureFetch()
+    const response = await fetchS3Download(downloadGrant(), { fetchImpl })
+    expect(response.ok).toBe(true)
+    expect(inits).toHaveLength(1)
+    expect(inits[0]!.method).toBe('GET')
+    expect(inits[0]!.credentials).toBe('omit')
+    expect(inits[0]!.redirect).toBe('error')
+    expect(inits[0]!.headers).toEqual({ Accept: 'application/octet-stream, */*' })
+  })
+
+  it('本地预检过期 → expired，不发请求', async () => {
+    const { inits, fetchImpl } = captureFetch()
+    await expect(fetchS3Download(downloadGrant(1), { fetchImpl, nowSec: 2 })).rejects.toMatchObject({ reason: 'expired' })
+    expect(inits).toHaveLength(0)
+  })
+
+  it('S3 403 → forbidden；404 → http(404)；5xx → http；网络失败 → network', async () => {
+    const forbidden = captureFetch(403)
+    await expect(fetchS3Download(downloadGrant(), { fetchImpl: forbidden.fetchImpl })).rejects.toMatchObject({ reason: 'forbidden', status: 403 })
+    const gone = captureFetch(404)
+    await expect(fetchS3Download(downloadGrant(), { fetchImpl: gone.fetchImpl })).rejects.toMatchObject({ reason: 'http', status: 404 })
+    const boom = captureFetch(500)
+    await expect(fetchS3Download(downloadGrant(), { fetchImpl: boom.fetchImpl })).rejects.toMatchObject({ reason: 'http', status: 500 })
+    const net = { fetchImpl: async () => { throw new TypeError('failed to fetch') } }
+    await expect(fetchS3Download(downloadGrant(), { fetchImpl: net.fetchImpl as never })).rejects.toMatchObject({ reason: 'network' })
+  })
+
+  it('错误 message 不含 URL/签名串（防泄漏）', async () => {
+    const forbidden = captureFetch(403)
+    let thrown: unknown = null
+    try {
+      await fetchS3Download(downloadGrant(), { fetchImpl: forbidden.fetchImpl })
+    } catch (error) {
+      thrown = error
+    }
+    expect((thrown as Error).message).not.toContain('X-Amz')
+    expect((thrown as Error).message).not.toContain('objects.example.test')
+  })
+})
+
+describe('fetchS3DownloadWithRemint（GAP-1：Garage 过期=400 → 重签重试一次）', () => {
+  let storageWrites: string[] = []
+
+  function captureFetch(statuses: number[]) {
+    const inits: RequestInit[] = []
+    let call = 0
+    return {
+      inits,
+      fetchImpl: async (_url: string, init: RequestInit) => {
+        inits.push(init)
+        const status = statuses[Math.min(call, statuses.length - 1)]
+        call += 1
+        return new Response(new Uint8Array([1]), { status, headers: { 'Content-Type': 'application/octet-stream' } })
+      },
+    }
+  }
+
+  it('首跳 400 → 重新 mint → 重试成功（不冒泡业务错误）', async () => {
+    const { fetchImpl } = captureFetch([400, 200])
+    let mints = 0
+    const response = await fetchS3DownloadWithRemint(async () => {
+      mints += 1
+      return downloadGrant()
+    }, { fetchImpl })
+    expect(response.ok).toBe(true)
+    expect(mints).toBe(2)
+  })
+
+  it('重签后仍 4xx → 冒泡（最多重签一次）', async () => {
+    const { fetchImpl } = captureFetch([403, 403])
+    let mints = 0
+    let thrown: unknown = null
+    try {
+      await fetchS3DownloadWithRemint(async () => {
+        mints += 1
+        return downloadGrant()
+      }, { fetchImpl })
+    } catch (error) {
+      thrown = error
+    }
+    expect(thrown).toBeInstanceOf(S3DownloadError)
+    expect((thrown as S3DownloadError).reason).toBe('forbidden')
+    expect(mints).toBe(2)
+  })
+
+  it('404（对象已删）与 5xx 不重签，直接冒泡', async () => {
+    const gone = captureFetch([404])
+    let mints = 0
+    await expect(fetchS3DownloadWithRemint(async () => {
+      mints += 1
+      return downloadGrant()
+    }, { fetchImpl: gone.fetchImpl })).rejects.toMatchObject({ reason: 'http', status: 404 })
+    expect(mints).toBe(1)
+
+    const boom = captureFetch([503])
+    mints = 0
+    await expect(fetchS3DownloadWithRemint(async () => {
+      mints += 1
+      return downloadGrant()
+    }, { fetchImpl: boom.fetchImpl })).rejects.toMatchObject({ reason: 'http', status: 503 })
+    expect(mints).toBe(1)
+  })
+
+  it('mint 失败（backend 信封 revoked/expired/forbidden）原样冒泡，不发 S3 请求', async () => {
+    const { fetchImpl } = captureFetch([200])
+    await expect(fetchS3DownloadWithRemint(async () => {
+      throw new Error('asset_revoked_by_acl')
+    }, { fetchImpl })).rejects.toThrow('asset_revoked_by_acl')
+  })
+
+  it('重签链路不落任何存储（signed URL 不入 journal/localStorage）', async () => {
+    storageWrites = []
+    const originalSetItem = globalThis.localStorage?.setItem
+    if (globalThis.localStorage) {
+      globalThis.localStorage.setItem = ((key: string) => {
+        storageWrites.push(key)
+      }) as typeof Storage.prototype.setItem
+    }
+    try {
+      const { fetchImpl } = captureFetch([400, 200])
+      await fetchS3DownloadWithRemint(async () => downloadGrant(), { fetchImpl })
+      expect(storageWrites).toHaveLength(0)
+    } finally {
+      if (globalThis.localStorage && originalSetItem) {
+        globalThis.localStorage.setItem = originalSetItem
+      }
+    }
   })
 })

@@ -571,3 +571,119 @@ it('C04 direct recovery uses existing authenticated presign route, object_key ad
   ])
   expect(renewed.objectKey).toBe(key)
 })
+
+describe('V3 下载直连 fetchAssetContent（B01 §1/§3：mint → S3 presigned GET 直连）', () => {
+  const ASSET = '7100000000000000123'
+  const S3_GET_URL = 'https://store.example/imboy/eb/1/obj-9?X-Amz-Signature=sig-dl-9'
+  const DOWNLOAD_PAYLOAD = `{"url":"${S3_GET_URL}","expires_at":1900000000,"method":"GET"}`
+  const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+
+  /** 双通道替身：mint 路径回信封载荷；S3 URL 回原始字节。 */
+  function installDownloadResponder(
+    mintStatus = 200,
+    mintPayloadText = DOWNLOAD_PAYLOAD,
+    s3Status = 200,
+  ) {
+    return makeFetch((url) => {
+      if (url.startsWith('https://')) {
+        return new Response(PNG_BYTES.slice(), { status: s3Status, headers: { 'Content-Type': 'application/octet-stream' } })
+      }
+      if (mintStatus === 200) return envelope(mintPayloadText)
+      return new Response(`{"code":1540,"msg":"revoked"}`, {
+        status: mintStatus,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    })
+  }
+
+  it('mint：Seat 域路径 + Bearer 头 + workspace_id query；直连：credentials omit + redirect error + 零 Authorization', async () => {
+    seatTokenVault.setToken('seat.jwt.token')
+    const { calls, api } = installDownloadResponder()
+    const blob = await api.fetchAssetContent(ORG, WS, ASSET)
+    expect(blob.size).toBe(PNG_BYTES.length)
+    expect(calls).toHaveLength(2)
+    // ① mint（同域，Bearer 鉴权，workspace 必填 query）。
+    expect(calls[0]!.url).toBe(`/api/v1/seat/enterprise/organizations/${ORG}/assets/${ASSET}/content?workspace_id=${WS}`)
+    expect((calls[0]!.init?.headers as Record<string, string>).Authorization).toBe('Bearer seat.jwt.token')
+    expect(calls[0]!.url).not.toContain('seat.jwt.token')
+    // ② S3 直连（grant.url 逐字；零业务凭据）。
+    expect(calls[1]!.url).toBe(S3_GET_URL)
+    const s3Init = calls[1]!.init as RequestInit
+    expect(s3Init.method).toBe('GET')
+    expect(s3Init.credentials).toBe('omit')
+    expect(s3Init.redirect).toBe('error')
+    expect((s3Init.headers as Record<string, string>).Authorization).toBeUndefined()
+    expect(S3_GET_URL).not.toContain('seat.jwt.token')
+  })
+
+  it('载荷缺 url（旧代理 Blob 合同未升级）→ fail-closed 错误，不发 S3 请求（无静默代理回退）', async () => {
+    const { calls, api } = installDownloadResponder(200, '{"blob_ref":"legacy"}')
+    let thrown: unknown = null
+    try {
+      await api.fetchAssetContent(ORG, WS, ASSET)
+    } catch (error) {
+      thrown = error
+    }
+    expect(thrown).toBeInstanceOf(Error)
+    expect((thrown as Error).message).not.toContain('blob_ref')
+    expect(calls).toHaveLength(1)
+  })
+
+  it('mint 失败（revoked：403 + 信封码）→ 现行 forbidden 分类，不发 S3 请求', async () => {
+    const { calls, api } = installDownloadResponder(403)
+    let thrown: unknown = null
+    try {
+      await api.fetchAssetContent(ORG, WS, ASSET)
+    } catch (error) {
+      thrown = error
+    }
+    expect(isSeatApiError(thrown)).toBe(true)
+    expect((thrown as { kind: string }).kind).toBe('forbidden')
+    expect(calls).toHaveLength(1)
+  })
+
+  it('S3 4xx 终态（重签后仍失败）与 404（对象已删，不重签）', async () => {
+    // 403：GAP-1 重签一次（mint×2 + S3×2）仍 403 → 冒泡 forbidden。
+    const forbidden = installDownloadResponder(200, DOWNLOAD_PAYLOAD, 403)
+    let thrown: unknown = null
+    try {
+      await forbidden.api.fetchAssetContent(ORG, WS, ASSET)
+    } catch (error) {
+      thrown = error
+    }
+    expect(isSeatApiError(thrown)).toBe(true)
+    expect((thrown as { kind: string }).kind).toBe('forbidden')
+    expect(forbidden.calls).toHaveLength(4)
+
+    // 404（对象已删）：重签无意义 → 不重签直接 not_found（mint×1 + S3×1）。
+    const gone = installDownloadResponder(200, DOWNLOAD_PAYLOAD, 404)
+    thrown = null
+    try {
+      await gone.api.fetchAssetContent(ORG, WS, ASSET)
+    } catch (error) {
+      thrown = error
+    }
+    expect(isSeatApiError(thrown)).toBe(true)
+    expect((thrown as { kind: string }).kind).toBe('not_found')
+    expect(gone.calls).toHaveLength(2)
+  })
+
+  it('GAP-1：S3 400（Garage 过期 "Date is too old"）→ 重 mint 重试一次后成功', async () => {
+    let s3Calls = 0
+    const { calls, api } = makeFetch((url) => {
+      if (url.startsWith('https://')) {
+        s3Calls += 1
+        return new Response(new Uint8Array([1, 2, 3]), {
+          status: s3Calls === 1 ? 400 : 200,
+          headers: { 'Content-Type': 'application/octet-stream' },
+        })
+      }
+      return envelope(DOWNLOAD_PAYLOAD)
+    })
+    const blob = await api.fetchAssetContent(ORG, WS, ASSET)
+    expect(blob.size).toBe(3)
+    // mint×2 + S3×2；首跳 4xx 只触发重签，不冒泡业务错误。
+    expect(calls).toHaveLength(4)
+    expect(calls.filter((call) => call.url.startsWith('https://'))).toHaveLength(2)
+  })
+})

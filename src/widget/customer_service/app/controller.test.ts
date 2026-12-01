@@ -33,6 +33,9 @@ type Recorded = { url: string; method: string; body: unknown; headers: Record<st
 const WIDGET_ID = '72057594037928001'
 const SCOPE_KEY = subjectStorageKey({ widgetId: WIDGET_ID })
 
+/** V3 下载直连（B01 §3）：测试用 S3 presigned GET 目标（无 token 形状子串）。 */
+const S3_DOWNLOAD_URL = 'https://s3.example.com/imboy/wgt/obj-x?X-Amz-Signature=sig-x'
+
 /** CS-WGT-01：历史消息行（含 CSX-01 冻结契约 assets 投影）。 */
 const HISTORY_WITH_ASSETS = [
   {
@@ -96,14 +99,26 @@ function makeEnv(
       }
     } else if (method === 'POST' && url.includes('/sessions') && !url.includes('/messages')) {
       payload = { session_id: '72057594037927936', status: 'queued' }
-    } else if (method === 'GET' && url.includes('/assets/') && url.includes('/content')) {
-      // 授权内容代理：二进制面（不走 JSON 信封）；字节由 blob() 消费。
-      status = opts.assetContentStatus ?? 200
-      const bytes = opts.assetContentBody ?? 'asset-bytes'
-      return new Response(bytes, {
-        status,
+    } else if (method === 'GET' && url.startsWith('https://')) {
+      // V3 下载直连第二跳（B01 §3）：S3 presigned GET 原始字节面（非信封）。
+      return new Response(opts.assetContentBody ?? 'asset-bytes', {
+        status: opts.assetContentStatus ?? 200,
         headers: { 'Content-Type': 'application/octet-stream' },
       })
+    } else if (method === 'GET' && url.includes('/assets/') && url.includes('/content')) {
+      // V3 下载直连 mint（60s 授权载荷信封；字节由第二跳 S3 GET 返回）。
+      status = opts.assetContentStatus ?? 200
+      if (status !== 200) {
+        return new Response(JSON.stringify({ code: 1540, msg: 'asset_download_refused' }), {
+          status,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      return new Response(JSON.stringify({
+        code: 0,
+        msg: 'success',
+        payload: { url: S3_DOWNLOAD_URL, expires_at: 1900000000, method: 'GET' },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } })
     } else if (method === 'GET' && url.includes('/sessions') && !url.includes('/messages')) {
       payload = [{ id: '72057594037927936', status: opts.sessionsStatus ?? 'active', version: 3 }]
     } else if (method === 'PATCH' && url.includes('/messages')) {
@@ -498,6 +513,22 @@ describe('历史附件投影与授权内容（CS-WGT-01）', () => {
     expect(h.objectUrls.length).toBeGreaterThanOrEqual(1)
     h.controller.closeAndCleanup()
     expect(h.revokedUrls).toEqual(h.objectUrls)
+  })
+
+  it('G3：retryBootstrap 重置消息面前逐个 revoke 既有 blob: URL（teardown 前回收）', async () => {
+    const h = makeHarness({ history: HISTORY_WITH_ASSETS })
+    await reachChat(h)
+    await h.settle(10)
+    expect(h.objectUrls.length).toBeGreaterThanOrEqual(1)
+    const beforeRetry = [...h.objectUrls]
+    h.controller.retryBootstrap()
+    await h.settle(10)
+    // 重置前已把既有 URL 全量 revoke（时机前移，不再等 teardown）；
+    // 重签后自愈产生的新 URL（缩略再水合）不算在内。
+    expect(beforeRetry.length).toBeGreaterThanOrEqual(1)
+    for (const url of beforeRetry) {
+      expect(h.revokedUrls).toContain(url)
+    }
   })
 })
 

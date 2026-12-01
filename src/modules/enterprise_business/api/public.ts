@@ -11,11 +11,14 @@
  * 纪律：
  * - `workspace_id` 必填（GET 查询串），缺失后端 422；
  * - TSID 全程 string；`limit`/`after_id` 为键集分页参数；
- * - 附件内容走**授权代理流式端点**（内存 blob），不签发、不展示任何存储 URL/object key；
+ * - 附件内容走 **V3 下载直连**（B01 §1/§3）：同源 mint 端点出 60s 授权载荷
+ *   `{url, expires_at, method}`，浏览器直连 S3（credentials 'omit'、
+ *   redirect 'error'、零业务凭据）；不展示任何存储 URL/object key；
  * - 严禁接入 `/api/v1`（CS-03-A01）。
  */
 import { requireApiPayload } from '@/services/api/responseAdapter'
 import client from '@/services/api/client'
+import { fetchS3DownloadWithRemint, parseS3DownloadGrant, type S3DownloadGrant } from '@/lib/attachmentUploadJournal'
 import type { ApiResponse } from '@/types/api'
 import type { EntityId } from '@/types/common'
 import {
@@ -133,15 +136,22 @@ export type EbAssetContent = {
   contentType: string
   sizeBytes: number
   sha256Header: string | null
+  /** 下载授权窗到期（unix 秒；B01 §1 合同新增键，后端未下发 → null）。 */
+  expiresAt: number | null
 }
 
 /**
- * GET 附件内容（授权代理流式端点）：返回内存 blob 与响应头元数据。
+ * GET 附件内容（V3 下载直连，B01 冻结 §1/§3 + GAP-1 重签）：
+ * ① 同源 mint 端点（session cookie 鉴权）→ 授权载荷
+ *    `{url: <S3 presigned GET>, expires_at, method: 'GET'}` + 既有有界 metadata；
+ * ② 浏览器直连 S3：credentials 'omit'、redirect 'error'、零业务凭据
+ *    （Admin Cookie 绝不发往对象存储）；S3 任意 4xx（Garage 过期=400）→
+ *    重 mint 后重试一次，仍失败才冒泡；
+ * ③ 返回内存 blob 与元数据（不解析、不展示 object key / 存储地址，CS-03-A05）。
  *
  * - `actor_user_id` 是后端 ACL 的必填判据（本 Org 的 Owner/Admin 责任人）；
- * - 只取响应头（content-type / x-asset-sha256 / content-length），**不**解析、
- *   **不**展示 object key / 存储地址（CS-03-A05）；
- * - 错误响应按 envelope 解析 msg。
+ * - 同源代理 Blob 回退已退役：载荷缺 url 即 fail-closed 错误（无静默回退）；
+ * - mint 失败按 envelope 解析 msg（revoked/expired/forbidden 语义透传）。
  */
 export async function fetchEbAssetContent(
   scope: EbScopeParams,
@@ -157,33 +167,40 @@ export async function fetchEbAssetContent(
     actor_user_id: actor,
   })
   const url = `${EB_ORGS_BASE}/${encodeURIComponent(organizationId)}/assets/${encodeURIComponent(id)}/content?${params.toString()}`
-  try {
-    const response = await client.get<Blob | string>(url, { responseType: 'blob' })
-    if (response.data instanceof Blob) {
-      return {
-        blob: response.data,
-        contentType: String(response.headers?.['content-type'] ?? 'application/octet-stream'),
-        sizeBytes: response.data.size,
-        sha256Header:
-          typeof response.headers?.['x-asset-sha256'] === 'string'
-            ? (response.headers['x-asset-sha256'] as string)
-            : null,
+  let mintPayload: unknown = null
+  const mint = async (): Promise<S3DownloadGrant> => {
+    try {
+      const response = await client.get<ApiResponse<unknown>>(url)
+      mintPayload = requireApiPayload(response.data, 'GET eb asset content')
+      return parseS3DownloadGrant(mintPayload)
+    } catch (err) {
+      // mint 端点失败：envelope 可能是 JSON 对象（axios 已解析）或 Blob 旧形态，
+      // 解析出稳定 msg 再抛出（revoked/expired/forbidden 语义由后端码位承载）。
+      const data = (err as { response?: { data?: unknown } } | null)?.response?.data
+      if (data instanceof Blob) {
+        const msg = await readBlobErrorMessage(data)
+        if (msg) {
+          // lib 目标为 ES2020（无 Error cause 选项），以属性赋值附挂原始错误
+          const wrapped = new Error(msg) as Error & { cause: unknown }
+          wrapped.cause = err
+          throw wrapped
+        }
       }
+      throw err
     }
-    throw new Error('附件内容响应形状不合法')
-  } catch (err) {
-    // 流式端点失败时错误体可能是 JSON envelope Blob：解析出稳定 msg 再抛出
-    const blobData = (err as { response?: { data?: unknown } } | null)?.response?.data
-    if (blobData instanceof Blob) {
-      const msg = await readBlobErrorMessage(blobData)
-      if (msg) {
-        // lib 目标为 ES2020（无 Error cause 选项），以属性赋值附挂原始错误
-        const wrapped = new Error(msg) as Error & { cause: unknown }
-        wrapped.cause = err
-        throw wrapped
-      }
-    }
-    throw err
+  }
+  const s3Response = await fetchS3DownloadWithRemint(mint)
+  const grant = parseS3DownloadGrant(mintPayload)
+  const meta = typeof mintPayload === 'object' && mintPayload !== null ? (mintPayload as Record<string, unknown>) : {}
+  const declaredContentType = typeof meta.content_type === 'string' ? meta.content_type : null
+  const declaredSha256 = typeof meta.sha256 === 'string' ? meta.sha256 : null
+  const blob = await s3Response.blob()
+  return {
+    blob,
+    contentType: s3Response.headers.get('content-type') ?? declaredContentType ?? 'application/octet-stream',
+    sizeBytes: blob.size,
+    sha256Header: declaredSha256,
+    expiresAt: grant.expiresAt,
   }
 }
 
