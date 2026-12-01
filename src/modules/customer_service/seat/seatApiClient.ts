@@ -16,7 +16,14 @@
  * TSID（A05）：响应一律经 parseSeatJson 精度保护解析。
  */
 import { classifySeatError, seatInvalidResponse, seatNetworkError, SeatApiError } from './errors'
-import { assertS3UploadTarget, parseUploadDescriptor, type SeatUploadSessionDescriptor } from '@/lib/attachmentUploadJournal'
+import {
+  assertS3UploadTarget,
+  parseUploadDescriptor,
+  fetchS3DownloadWithRemint,
+  S3DownloadError,
+  type SeatUploadSessionDescriptor,
+  type S3DownloadGrant,
+} from '@/lib/attachmentUploadJournal'
 import { isRecord, nonEmptyString, parseSeatJson } from './tsid'
 
 export const SEAT_API_BASE = '/api/v1'
@@ -103,14 +110,6 @@ type SeatRequestOptions = {
   query?: Record<string, string>
   body?: unknown
   signal?: AbortSignal
-}
-
-/** CS-WEB-01：二进制内容请求（附件 content 端点；成功是原始字节流）。
- * query 与 request 同规则：值 encodeURIComponent、凭证键受
- * assertSeatQueryContract 管制（workspace_id 必填门由后端裁决）。 */
-type SeatBlobRequestOptions = {
-  signal?: AbortSignal
-  query?: Record<string, string>
 }
 
 /** V3-C04 direct：上传 grant——服务端 presign/renew 权威下发（S3-only：
@@ -209,42 +208,32 @@ export class SeatApiClient {
   }
 
   /**
-   * CS-WEB-01：Seat 域二进制内容请求（附件 content 端点；成功响应是原始
-   * 字节流，不是 {code,msg,payload} 信封）。
-   * - 与 request 同一域门/凭证卫生：Bearer 只进 Authorization 头、
-   *   credentials: 'omit'（A01/A03 不变）、路径必须落 Seat 域 allowlist；
-   * - 非 2xx：优先读 JSON 信封 code（有则按码位分类），否则按 HTTP 状态；
-   * - 错误 message 不含 URL/响应体（token/对象引用不进日志）。
+   * V3 下载直连 + GAP-1 重签（B01 冻结 §1/§3 + B4 Garage 实桶探针证据）：
+   * mint 闭包（ Seat 域授权载荷请求）→ S3 presigned GET 直连取回字节；
+   * S3 任意 4xx（Garage 过期=400 "Date is too old"，非 AWS 403）→ 重新
+   * mint 后重试一次，仍失败才冒泡；5xx/网络失败不重试。
+   * 纪律（与 putUploadObject 同款）：
+   * - credentials: 'omit'（Seat Bearer/Cookie 绝不出 Seat 域到对象存储）、
+   *   redirect: 'error'、零 Authorization/业务头（共享 fetchS3Download 强制）；
+   * - expires_at 先到先失效（本地预检，失效同样走重签）；
+   * - 错误映射：expired/forbidden → 'forbidden'（复用现行最接近码位），
+   *   HTTP 404 → 'not_found'，其余按 reason 分类；message 不含 URL/签名串；
+   *   mint 信封 revoked/expired/forbidden 语义码原样冒泡（合同 §1）。
    * 调用方负责 ObjectURL 生命周期（预览/下载后 revoke）。
    */
-  async requestBlob(path: string, options: SeatBlobRequestOptions = {}): Promise<Blob> {
-    const full = this.baseUrl + (path.startsWith('/cs/') || path.startsWith('/enterprise/') ? '/seat' : '') + path
-    assertSeatApiPath(full)
-    assertSeatQueryContract(full, options.query ?? {})
-    const url = buildQuery(full, options.query)
-    const headers: Record<string, string> = { Accept: 'application/octet-stream, */*' }
-    const token = this.getToken()
-    if (token !== null) headers.Authorization = `Bearer ${token}`
-
+  async downloadObject(mint: () => Promise<S3DownloadGrant>, signal?: AbortSignal): Promise<Blob> {
     let response: Response
     try {
-      response = await this.fetchImpl(url, {
-        method: 'GET',
-        headers,
-        // A01：Seat 域绝不携带（Admin）Cookie，也不接受 cookie 写入。
-        credentials: 'omit',
-        signal: options.signal,
-      })
+      response = await fetchS3DownloadWithRemint(mint, { signal, fetchImpl: this.fetchImpl })
     } catch (error: unknown) {
+      // mint 闭包抛出的 SeatApiError（信封 revoked/expired/forbidden 语义）
+      // 原样冒泡（合同 §1），不降级为 network。
       if (error instanceof SeatApiError) throw error
+      if (error instanceof S3DownloadError) throw seatDownloadError(error)
       throw seatNetworkError(error)
     }
-
-    if (!response.ok) {
-      throw classifySeatError(response.status, await readEnvelopeCode(response), `seat content http error ${response.status}`)
-    }
     if (response.headers.get('content-type')?.includes('application/json')) {
-      throw classifySeatError(response.status, await readEnvelopeCode(response), 'seat content returned JSON envelope')
+      throw seatInvalidResponse('seat download returned JSON envelope')
     }
     try {
       return await response.blob()
@@ -309,6 +298,30 @@ function assertUploadTargetUrl(url: string): void {
   }
   if (/^https?:\/\//i.test(url)) return
   throw new SeatApiError('validation', 'seat upload target must be an http(s) URL or a relative path')
+}
+
+/** S3 直连下载错误 → Seat 现行最接近码位（复用，不造第三套）：
+ * expired/forbidden → forbidden（授权窗过期/ACL 已撤同责）；
+ * HTTP 404 → not_found；invalid → invalid_response；network → network；
+ * 其余 → server。message 不含 URL/签名串（S3DownloadError 已脱敏）。 */
+function seatDownloadError(error: S3DownloadError): SeatApiError {
+  const status = error.status
+  if (error.reason === 'expired') {
+    return new SeatApiError('forbidden', '存储授权窗口已过期，请重新下载', { status: 403, cause: error })
+  }
+  if (error.reason === 'forbidden') {
+    return new SeatApiError('forbidden', error.message, { status: status ?? 403, cause: error })
+  }
+  if (error.reason === 'http' && status === 404) {
+    return new SeatApiError('not_found', '附件不存在或已删除', { status, cause: error })
+  }
+  if (error.reason === 'network') {
+    return seatNetworkError(error)
+  }
+  if (error.reason === 'invalid') {
+    return seatInvalidResponse(error.message)
+  }
+  return new SeatApiError('server', error.message, { status, cause: error })
 }
 
 /** 错误体若携带 {code} 信封则提取码位（解析失败/非对象 → null，不猜）。 */

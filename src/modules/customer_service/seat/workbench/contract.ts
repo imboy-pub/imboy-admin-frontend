@@ -487,10 +487,11 @@ export function buildTransferTargetsPath(orgId: EntityId): string {
 /**
  * CS-WEB-01：后端真实合同（imboy_router.erl:1803，eb_tenant_handler#asset_content）：
  * GET /api/v1/enterprise/organizations/:org_id/assets/:id/content
- * （Seat JWT 认证域 + asset.read；成功 = 原始字节流，非 {code,msg,payload} 信封）。
+ * （Seat JWT 认证域 + asset.read；V3 起成功载荷 = 60s 授权 {url, expires_at,
+ * method:'GET'}，字节由 S3 presigned GET 直连取回）。
  * 旧虚构路由 /cs/organizations/:org/sessions/:sid/assets/:aid/content 后端不存在
- * （必 404），已删除——附件字节只经 SeatApiClient.requestBlob（Bearer header +
- * credentials omit），绝不构造裸导航 href。
+ * （必 404），已删除——附件字节只经 SeatApiClient.downloadObject（Bearer 进
+ * mint 头 + S3 直连 credentials omit），绝不构造裸导航 href。
  */
 export const SEAT_ASSET_CONTENT_PATH_TEMPLATE = '/api/v1/seat/enterprise/organizations/:org_id/assets/:id/content'
 

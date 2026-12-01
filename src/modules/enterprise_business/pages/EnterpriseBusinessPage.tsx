@@ -44,6 +44,10 @@ import {
 
 const READ_PERMISSION = 'enterprise_business:read'
 
+/** 下载用 ObjectURL 的有界回收延迟（对齐 seat sessionView 60s 纪律；G1 修复：
+ * 浏览器取得 blob 引用后回收，URL 不再持有至下次获取或页面卸载）。 */
+const DOWNLOAD_URL_REVOKE_DELAY_MS = 60_000
+
 /**
  * 企业业务平台只读页（CS-03）。只调 `/api/adm/enterprise-business/*` 读端点
  * （enterprise_business:read）：业务身份/assignment、企业客户、会话企业消息与
@@ -522,6 +526,17 @@ function AssetSection({ scope }: { scope: EbScopeParams }) {
   const [error, setError] = useState<string | null>(null)
   const [content, setContent] = useState<EbAssetContent | null>(null)
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null)
+  // G1 修复：ObjectURL 有界回收（60s 后 revoke + 重新获取/卸载立即 revoke），
+  // 对齐 seat sessionView DOWNLOAD_URL_REVOKE_DELAY_MS 纪律。
+  const downloadUrlRef = useRef<{ url: string; timer: ReturnType<typeof setTimeout> } | null>(null)
+  const releaseDownloadUrl = useCallback(() => {
+    const entry = downloadUrlRef.current
+    if (entry === null) return
+    clearTimeout(entry.timer)
+    URL.revokeObjectURL(entry.url)
+    downloadUrlRef.current = null
+  }, [])
+  useEffect(() => releaseDownloadUrl, [releaseDownloadUrl])
 
   const handleFetch = async () => {
     const assetId = coerceEntityId(assetIdInput, '')
@@ -534,10 +549,17 @@ function AssetSection({ scope }: { scope: EbScopeParams }) {
     setError(null)
     setContent(null)
     setDownloadUrl(null)
+    releaseDownloadUrl()
     try {
       const result = await fetchEbAssetContent(scope, assetId, actorUserId)
       setContent(result)
-      setDownloadUrl(URL.createObjectURL(result.blob))
+      const objectUrl = URL.createObjectURL(result.blob)
+      setDownloadUrl(objectUrl)
+      const timer = setTimeout(() => {
+        URL.revokeObjectURL(objectUrl)
+        if (downloadUrlRef.current?.url === objectUrl) downloadUrlRef.current = null
+      }, DOWNLOAD_URL_REVOKE_DELAY_MS)
+      downloadUrlRef.current = { url: objectUrl, timer }
     } catch (err) {
       setError(getErrorMessage(err))
     } finally {
@@ -548,7 +570,7 @@ function AssetSection({ scope }: { scope: EbScopeParams }) {
   return (
     <Card data-testid="eb-assets">
       <CardHeader>
-        <CardTitle className="text-base">附件内容（授权代理只读）</CardTitle>
+        <CardTitle className="text-base">附件内容（授权直连只读）</CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="grid gap-3 md:grid-cols-[1fr_1fr_auto] md:items-end">
@@ -578,12 +600,12 @@ function AssetSection({ scope }: { scope: EbScopeParams }) {
           </Button>
         </div>
 
-        {loading ? <LoadingState message="经授权代理拉取附件内容..." /> : null}
+        {loading ? <LoadingState message="经授权直连拉取附件内容..." /> : null}
         {error ? <ErrorState message={`附件获取失败：${error}`} onRetry={() => void handleFetch()} /> : null}
         {!loading && !error && !content ? (
           <EmptyState
             title="尚未获取附件"
-            description="内容经平台授权代理流式端点取回到内存；不展示、不持久化任何存储地址或 object key。"
+            description="内容经平台授权窗（60 秒）直连取回到内存；不展示、不持久化任何存储地址或对象键。"
           />
         ) : null}
         {content && downloadUrl ? (
