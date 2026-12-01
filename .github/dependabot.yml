@@ -1,23 +1,27 @@
 version: 2
 updates:
-  # Bun dependencies / Bun 依赖（bun.lock）
+  # One weekly version-update PR per ecosystem. Dependabot groups cannot span
+  # package ecosystems, so Bun and GitHub Actions are intentionally separate.
   - package-ecosystem: "bun"
     directory: "/"
     schedule:
       interval: "weekly"
       day: "monday"
     open-pull-requests-limit: 10
-    labels:
-      - "dependencies"
-      - "javascript"
+    groups:
+      bun-weekly:
+        applies-to: version-updates
+        patterns:
+          - "*"
 
-  # GitHub Actions
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "weekly"
       day: "monday"
     open-pull-requests-limit: 10
-    labels:
-      - "dependencies"
-      - "github-actions"
+    groups:
+      github-actions-weekly:
+        applies-to: version-updates
+        patterns:
+          - "*"
