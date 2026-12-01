@@ -1,27 +1,22 @@
 version: 2
-updates:
-  # One weekly version-update PR per ecosystem. Dependabot groups cannot span
-  # package ecosystems, so Bun and GitHub Actions are intentionally separate.
-  - package-ecosystem: "bun"
-    directory: "/"
+
+# One weekly PR across Bun and GitHub Actions. Keep both ecosystems in the same
+# group so strict main-branch protection requires only one full CI cycle.
+multi-ecosystem-groups:
+  weekly-dependencies:
     schedule:
       interval: "weekly"
       day: "monday"
-    open-pull-requests-limit: 10
-    groups:
-      bun-weekly:
-        applies-to: version-updates
-        patterns:
-          - "*"
+
+updates:
+  - package-ecosystem: "bun"
+    directory: "/"
+    patterns:
+      - "*"
+    multi-ecosystem-group: "weekly-dependencies"
 
   - package-ecosystem: "github-actions"
     directory: "/"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-    open-pull-requests-limit: 10
-    groups:
-      github-actions-weekly:
-        applies-to: version-updates
-        patterns:
-          - "*"
+    patterns:
+      - "*"
+    multi-ecosystem-group: "weekly-dependencies"
