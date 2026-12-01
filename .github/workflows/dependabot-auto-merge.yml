@@ -1,28 +1,32 @@
-# Dependabot 自动合并策略
+# Dependabot automatic triage and merge policy
 #
-# patch  → 显式核验全部必需 CI 后 squash；不预先排队
-#   （strict 分支保护是仓库 Settings 前置条件，由 GitHub merge API 服务端强制，
-#    内置 GITHUB_TOKEN 无 admin 权限、无法在脚本内读取 branchProtectionRule）
-# minor  → 自动 approve + 打 label auto-approved，需人工合并
-# major  → 打 label needs-review，不做其他操作
+# Version updates are grouped once per package ecosystem (Bun and GitHub Actions).
+# fetch-metadata reports the highest SemVer update in a group:
+#   patch  -> approve, verify every required CI job for the exact head, then squash
+#   minor  -> approve + auto-approved label; human merge required
+#   major  -> needs-review; human review and merge required
+#   security / ungrouped / unknown -> needs-review; never auto-merge
 #
-# 前置：在仓库 Settings → Actions → General 勾选
-#   "Allow GitHub Actions to create and approve pull requests"
-# 需要 secret：无额外 secret（使用内置 GITHUB_TOKEN）
+# Native GitHub auto-merge is disabled for this repository. The patch path therefore
+# performs an immediate SHA-guarded merge after CI; GitHub still enforces branch rules.
+#
+# Privileged control plane: never checkout or execute PR contents.
+# Prerequisite for approvals: Settings -> Actions -> General ->
+# "Allow GitHub Actions to create and approve pull requests".
+# No additional secret is required.
 
 name: Dependabot auto-merge
 
 on:
-  # Privileged control plane: never checkout or execute PR contents.
   pull_request_target:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
-  actions: read        # Read exact workflow runs and latest job attempts
-  contents: write       # 允许合并（服务器仍强制执行分支保护）
-  pull-requests: write  # 允许 approve / label
-  issues: write         # gh label create 走 Labels API（属 issues 权限面）
+  actions: read
+  contents: write
+  pull-requests: write
+  issues: write
 
 concurrency:
   group: dependabot-gate-${{ github.event.pull_request.number }}
@@ -32,7 +36,6 @@ jobs:
   auto-merge:
     name: Triage & auto-merge dependabot PR
     runs-on: ubuntu-latest
-    # 仅处理 dependabot[bot] 发起的 PR
     if: >-
       github.event.pull_request.user.login == 'dependabot[bot]' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
@@ -40,23 +43,60 @@ jobs:
     timeout-minutes: 60
 
     steps:
+      # Dependabot config intentionally does not assign labels: missing labels must
+      # never prevent Dependabot from opening a PR. Create them after the PR exists.
+      - name: Ensure dependency labels exist
+        env:
+          REPO: ${{ github.repository }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh label create "dependencies" --color "0366d6" --description "Dependency updates" --force -R "$REPO"
+          gh label create "javascript" --color "f1e05a" --description "Bun and JavaScript dependency updates" --force -R "$REPO"
+          gh label create "github-actions" --color "000000" --description "GitHub Actions dependency updates" --force -R "$REPO"
+          gh label create "auto-approved" --color "0e8a16" --description "Minor dependency update approved; human merge required" --force -R "$REPO"
+          gh label create "needs-review" --color "fbca04" --description "Security, major, ungrouped, or unsupported dependency update" --force -R "$REPO"
+          gh pr edit "$PR_URL" --add-label "dependencies"
+
       - name: Fetch Dependabot metadata
         id: meta
         uses: dependabot/fetch-metadata@v3
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
+          # Keep commit verification enabled. Unsigned or non-bot commits fail closed.
 
-      # ── patch：approve + 显式核验后合并（squash）──────────────────
+      - name: Label Bun dependency group
+        if: steps.meta.outputs.dependency-group == 'bun-weekly'
+        env:
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh pr edit "$PR_URL" --add-label "javascript"
+
+      - name: Label GitHub Actions dependency group
+        if: steps.meta.outputs.dependency-group == 'github-actions-weekly'
+        env:
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh pr edit "$PR_URL" --add-label "github-actions"
+
+      # Only a patch-only grouped update can enter the automatic merge path.
+      # A group containing a minor or major update is reported at that highest level.
       - name: Approve patch PR
-        if: steps.meta.outputs.update-type == 'version-update:semver-patch'
+        if: >-
+          (steps.meta.outputs.dependency-group == 'bun-weekly' ||
+           steps.meta.outputs.dependency-group == 'github-actions-weekly') &&
+          steps.meta.outputs.update-type == 'version-update:semver-patch'
         run: |
-          gh pr review "$PR_URL" --approve --body "Auto-approved: patch version update"
+          gh pr review "$PR_URL" --approve --body "Auto-approved: grouped patch dependency update"
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Verify required CI and merge exact patch head
-        if: steps.meta.outputs.update-type == 'version-update:semver-patch'
+        if: >-
+          (steps.meta.outputs.dependency-group == 'bun-weekly' ||
+           steps.meta.outputs.dependency-group == 'github-actions-weekly') &&
+          steps.meta.outputs.update-type == 'version-update:semver-patch'
         env:
           REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -65,6 +105,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import json
+          import os
           import subprocess
           import time
 
@@ -122,11 +163,8 @@ jobs:
                       and pr['head']['repo']['full_name'] == repo
                       and pr['head']['sha'] == sha):
                   raise RuntimeError('PR identity, state or head changed')
-              # 分支保护（strict + required checks）由 GitHub 在 merge API 服务端强制：
-              # 仓库已配置 strict/enforced main 保护，mergeable_state == 'clean' 已隐含
-              # up-to-date + 全部必需检查通过。GITHUB_TOKEN 无 admin 权限，读取已存在的
-              # branchProtectionRule 会报 "Resource not accessible by integration"
-              # （rule 缺失时返回 null，曾让旧守卫误判并阻塞所有 patch 合并），故此处不核验。
+              # Strict branch protection and required checks are enforced again by
+              # GitHub's merge API. The workflow token cannot read branch protection.
               return pr
 
 
@@ -137,12 +175,9 @@ jobs:
                   pr = guard(repo, number, sha)
                   if ready(repo, sha, pr['head']['ref']):
                       fresh = guard(repo, number, sha)
-                      # mergeable_state 只能是 'clean' 或 'unstable'：
-                      #   本 triage check 自身就是 PR 上一个 pending 的非必需检查，
-                      #   在 job 结束（即 merge 完成）前 state 恒为 'unstable'，
-                      #   强求 'clean' 会自我死锁。必需检查是否全绿由 ready()
-                      #   逐 job 显式核验（比 'clean' 更严格、且绑定精确 head sha），
-                      #   服务端分支保护在 merge API 处兜底，'blocked' 等态不放行。
+                      # This workflow itself is a pending, non-required check, so
+                      # mergeable_state may be 'unstable'. Required jobs are checked
+                      # explicitly above and branch protection is enforced server-side.
                       if (fresh['base']['sha'] == pr['base']['sha']
                               and fresh['merge_commit_sha'] == pr['merge_commit_sha']
                               and fresh['mergeable_state'] in ('clean', 'unstable')
@@ -156,38 +191,59 @@ jobs:
                           return
                   time.sleep(20)
               raise RuntimeError('Timed out waiting for all required CI checks')
-          import os
+
+
           main(os.environ["REPO"], os.environ["PR_NUMBER"], os.environ["EXPECTED_HEAD"])
           PY
 
-      # ── minor：approve + label，等人工合并 ────────────────────────
+      # Minor updates are approved for review, but remain a human merge decision.
       - name: Approve minor PR
-        if: steps.meta.outputs.update-type == 'version-update:semver-minor'
+        if: >-
+          (steps.meta.outputs.dependency-group == 'bun-weekly' ||
+           steps.meta.outputs.dependency-group == 'github-actions-weekly') &&
+          steps.meta.outputs.update-type == 'version-update:semver-minor'
         run: |
-          gh pr review "$PR_URL" --approve --body "Auto-approved: minor version update. 需人工确认后合并。"
+          gh pr review "$PR_URL" --approve --body "Auto-approved: grouped minor dependency update. 需人工确认后合并。"
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Label minor PR
-        if: steps.meta.outputs.update-type == 'version-update:semver-minor'
-        run: |
-          # 无 checkout 步骤时 gh label create 无法从 git 上下文推断仓库，
-          # 必须显式 -R 指定（gh pr review/merge/edit 带 PR URL 不受影响）
-          gh label create "auto-approved" --color "0e8a16" --description "minor 升级已自动 approve，待人工合并" --force -R "$REPO"
-          gh pr edit "$PR_URL" --add-label "auto-approved"
+        if: >-
+          (steps.meta.outputs.dependency-group == 'bun-weekly' ||
+           steps.meta.outputs.dependency-group == 'github-actions-weekly') &&
+          steps.meta.outputs.update-type == 'version-update:semver-minor'
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
-          REPO: ${{ github.repository }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh pr edit "$PR_URL" --add-label "auto-approved"
 
-      # ── major：打 needs-review label，不自动操作 ──────────────────
       - name: Label major PR for review
-        if: steps.meta.outputs.update-type == 'version-update:semver-major'
-        run: |
-          gh label create "needs-review" --color "fbca04" --description "major 升级需人工评审" --force -R "$REPO"
-          gh pr edit "$PR_URL" --add-label "needs-review"
+        if: >-
+          (steps.meta.outputs.dependency-group == 'bun-weekly' ||
+           steps.meta.outputs.dependency-group == 'github-actions-weekly') &&
+          steps.meta.outputs.update-type == 'version-update:semver-major'
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
-          REPO: ${{ github.repository }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh pr edit "$PR_URL" --add-label "needs-review"
+
+      # Security updates, ungrouped PRs and unknown update types are never auto-merged.
+      - name: Label ungrouped or unsupported update for manual review
+        if: >-
+          (steps.meta.outputs.dependency-group != 'bun-weekly' &&
+           steps.meta.outputs.dependency-group != 'github-actions-weekly') ||
+          (steps.meta.outputs.update-type != 'version-update:semver-patch' &&
+           steps.meta.outputs.update-type != 'version-update:semver-minor' &&
+           steps.meta.outputs.update-type != 'version-update:semver-major')
+        env:
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh pr edit "$PR_URL" --add-label "needs-review"
+
+      - name: Label metadata verification failure for manual review
+        if: failure() && steps.meta.outcome == 'failure'
+        env:
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh pr edit "$PR_URL" --add-label "needs-review"
