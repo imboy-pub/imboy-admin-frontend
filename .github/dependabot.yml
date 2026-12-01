@@ -12,12 +12,16 @@ multi-ecosystem-groups:
 updates:
   - package-ecosystem: "bun"
     directory: "/"
+    cooldown:
+      default-days: 7
     patterns:
       - "*"
     multi-ecosystem-group: "weekly-dependencies"
 
   - package-ecosystem: "github-actions"
     directory: "/"
+    cooldown:
+      default-days: 7
     patterns:
       - "*"
     multi-ecosystem-group: "weekly-dependencies"
