@@ -237,7 +237,7 @@ describe('AiAgentListPage 编辑对话框扩展字段', () => {
     })
   })
 
-  it('上传头像成功后表单记录新 URL 并显示预览', async () => {
+  it('先预览未发布头像，管理员确认后才发布并保存', async () => {
     localStorage.clear()
     useAuthStore.setState({ isAuthenticated: true, admin: { id: '42' } as never })
     Object.defineProperty(navigator, 'locks', { configurable: true,
@@ -251,18 +251,20 @@ describe('AiAgentListPage 编辑对话框扩展字段', () => {
       }
       throw new Error(`unexpected GET: ${url}`)
     }
-    // C08（V3-13）direct-v1：mock avatar_direct 五步会话
     let uploadId = ''
     let savedBody: Record<string, unknown> | null = null
+    const avatarOps: string[] = []
     mutableClient.post = async (url: string, body: unknown) => {
       if (url === '/ai_agent/update') {
         savedBody = body as Record<string, unknown>
         return envelope({ user_id: '1001' })
       }
       if (url === '/ai_agent/avatar_direct') {
-        const op = (body as { op?: string }).op
+        const request = body as Record<string, unknown>
+        const op = String(request.op)
+        avatarOps.push(op)
         if (op === 'register') {
-          uploadId = String((body as Record<string, unknown>).client_upload_id)
+          uploadId = String(request.client_upload_id)
           return envelope({ object_key: 'app1001/avatar/a.png', state: 'RESERVED' })
         }
         if (op === 'declare') return envelope({})
@@ -283,60 +285,60 @@ describe('AiAgentListPage 编辑对话框扩展字段', () => {
           })
         }
         if (op === 'finalize') return envelope({ state: 'CONFIRMED' })
+        if (op === 'preview') return envelope({
+          url: 'https://s3.invalid/preview/a.png?X-Amz-Expires=60',
+          expires_at: Math.floor(Date.now() / 1000) + 60,
+          method: 'GET',
+        })
         if (op === 'publish') return envelope({ public_url: 'https://public.example.com/new-avatar.png' })
         throw new Error(`unexpected avatar_direct op: ${op}`)
       }
       throw new Error(`unexpected POST: ${url}`)
     }
     const originalFetch = globalThis.fetch
-    let finishUpload: ((_response: Response) => void) | undefined
-    globalThis.fetch = (() => new Promise<Response>((resolve) => { finishUpload = resolve })) as typeof fetch
+    const fetchCalls: Array<{ method?: string; credentials?: RequestCredentials; redirect?: RequestRedirect }> = []
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      // jsdom / application image and API fetches are outside this S3 wire assertion.
+      if (!url.startsWith('https://s3.invalid/')) return new Response(null, { status: 200 })
+      fetchCalls.push({ method: init?.method, credentials: init?.credentials, redirect: init?.redirect })
+      return init?.method === 'PUT'
+        ? new Response(null, { status: 200 })
+        : new Response(new Blob(['preview bytes'], { type: 'image/png' }), { status: 200 })
+    }) as typeof fetch
 
     try {
       let view: ReturnType<typeof renderPage>
-      await act(async () => {
-        view = renderPage()
-      })
+      await act(async () => { view = renderPage() })
       await waitFor(() => expect(view.getAllByText('医生助手').length).toBeGreaterThan(0))
-
-      await act(async () => {
-        fireEvent.click(view.getAllByText('编辑')[0])
-      })
+      await act(async () => { fireEvent.click(view.getAllByText('编辑')[0]) })
       await waitFor(() => expect(view.getByTestId('avatar-input')).toBeTruthy())
 
       const file = new File(['PNGDATA'], 'avatar.png', { type: 'image/png' })
       await act(async () => {
         fireEvent.change(view.getByTestId('avatar-input'), { target: { files: [file] } })
       })
+      await waitFor(() => expect(view.getByTestId('avatar-confirm')).toBeTruthy())
 
-      await waitFor(() => expect(finishUpload).toBeDefined())
+      expect(avatarOps).toEqual(['register', 'declare', 'grant', 'finalize', 'preview'])
       expect((view.getByText('保存') as HTMLButtonElement).disabled).toBeTrue()
-      expect((view.getByText('取消') as HTMLButtonElement).disabled).toBeFalse()
-      await act(async () => { finishUpload?.(new Response(null, { status: 200 })) })
+      expect(avatarOps).not.toContain('publish')
+      expect((view.getByTestId('avatar-preview') as HTMLImageElement).src.startsWith('blob:')).toBeTrue()
+      expect(fetchCalls).toEqual([
+        { method: 'PUT', credentials: 'omit', redirect: 'error' },
+        { method: 'GET', credentials: 'omit', redirect: 'error' },
+      ])
 
-      await waitFor(() => {
-        // 预览图 src 更新为新 URL
-        expect((view.getByTestId('avatar-preview') as HTMLImageElement).src).toContain(
-          'new-avatar.png'
-        )
-      })
+      await act(async () => { fireEvent.click(view.getByTestId('avatar-confirm')) })
+      await waitFor(() => expect(avatarOps).toContain('publish'))
+      expect((view.getByText('保存') as HTMLButtonElement).disabled).toBeFalse()
 
-      // 私桶 403 → onError 回退到本地 blob 预览（不裂图）
-      fireEvent.error(view.getByTestId('avatar-preview'))
-      await waitFor(() => {
-        const img = view.getByTestId('avatar-preview') as HTMLImageElement
-        expect(img.src.startsWith('blob:')).toBeTrue()
-      })
-
-      await act(async () => {
-        fireEvent.click(view.getByText('保存'))
-      })
+      await act(async () => { fireEvent.click(view.getByText('保存')) })
       await waitFor(() => expect(savedBody).toMatchObject({
         avatar: 'https://public.example.com/new-avatar.png',
         avatar_object_key: 'app1001/avatar/a.png',
         avatar_client_upload_id: uploadId,
       }))
-
     } finally {
       globalThis.fetch = originalFetch
     }

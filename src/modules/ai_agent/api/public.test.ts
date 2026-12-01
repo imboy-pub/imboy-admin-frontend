@@ -25,6 +25,8 @@ import {
   uploadAgentAvatar,
   createAgentMandate,
   parseAvatarPreviewDownloadPayload,
+  previewAgentAvatar,
+  publishAgentAvatar,
   type AiRolesMap,
 } from './public'
 
@@ -671,10 +673,58 @@ describe('受控支付授权', () => {
   })
 })
 
-describe('parseAvatarPreviewDownloadPayload（V3 下载直连 NOT_WIRE_YET 载荷合同）', () => {
-  // NOT_WIRE_YET（B07/2026-11-30）：后端 admin 面暂无「未发布头像预览」授权
-  // 端点；此处以 mock 载荷锁定接线点合同（{url, expires_at, method:'GET'}，
-  // 60s presigned GET），backend 端点落地后 fetchS3DownloadWithRemint 直连。
+describe('AI 头像服务端预览与确认发布', () => {
+  beforeEach(() => {
+    useAuthStore.setState({ isAuthenticated: true, admin: { id: '42' } as never })
+  })
+
+  it('preview 使用 avatar_direct op=preview 并以无业务凭据方式直读 S3', async () => {
+    let requestBody: Record<string, unknown> | undefined
+    let fetchInit: RequestInit | undefined
+    mutableClient.post = async (url: string, body: unknown) => {
+      expect(url).toBe('/ai_agent/avatar_direct')
+      requestBody = body as Record<string, unknown>
+      return { data: { code: 0, msg: 'ok', payload: {
+        url: 'https://s3.example.test/avatar/pending?X-Amz-Expires=60',
+        expires_at: 1900000000,
+        method: 'GET',
+      } } }
+    }
+    const originalFetch = globalThis.fetch
+    globalThis.fetch = (async (_url: RequestInfo | URL, init?: RequestInit) => {
+      fetchInit = init
+      return new Response(new Blob(['preview-image'], { type: 'image/png' }), { status: 200 })
+    }) as typeof fetch
+    try {
+      const blob = await previewAgentAvatar('app42/avatar/a.png', '42')
+      expect(blob.size).toBeGreaterThan(0)
+      expect(requestBody).toEqual({ op: 'preview', object_key: 'app42/avatar/a.png', agent_id: '42' })
+      expect(fetchInit?.method).toBe('GET')
+      expect(fetchInit?.credentials).toBe('omit')
+      expect(fetchInit?.redirect).toBe('error')
+      expect(fetchInit?.headers).toEqual({ Accept: 'application/octet-stream, */*' })
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+  })
+
+  it('只有显式 publish 操作才把预览会话发布为公开 URL', async () => {
+    let requestBody: Record<string, unknown> | undefined
+    mutableClient.post = async (url: string, body: unknown) => {
+      expect(url).toBe('/ai_agent/avatar_direct')
+      requestBody = body as Record<string, unknown>
+      return { data: { code: 0, msg: 'ok', payload: {
+        public_url: 'https://assets.example.test/avatar.png',
+      } } }
+    }
+    await expect(publishAgentAvatar('app42/avatar/a.png', '42'))
+      .resolves.toBe('https://assets.example.test/avatar.png')
+    expect(requestBody).toEqual({ op: 'publish', object_key: 'app42/avatar/a.png', agent_id: '42' })
+  })
+})
+
+describe('parseAvatarPreviewDownloadPayload（V3 头像预览载荷合同）', () => {
+  // 后端 POST /api/adm/ai_agent/avatar_direct {op:"preview"} 的实际 wire 合同。
   it('合法 60s 授权载荷 → grant 投影（url/expires_at/method 逐键）', () => {
     const grant = parseAvatarPreviewDownloadPayload({
       url: 'https://objects.example.test/bucket/avatar/preview?X-Amz-Expires=60',
@@ -689,7 +739,9 @@ describe('parseAvatarPreviewDownloadPayload（V3 下载直连 NOT_WIRE_YET 载�
 
   for (const [label, payload] of [
     ['缺 url（代理路径未升级）', { expires_at: 1900000000, method: 'GET' }],
+    ['缺少 method', { url: 'https://objects.example.test/x' }],
     ['method 非 GET', { url: 'https://objects.example.test/x', method: 'PUT' }],
+    ['expires_at 非整数', { url: 'https://objects.example.test/x', method: 'GET', expires_at: '1900000000' }],
     ['目标非 https', { url: 'http://objects.example.test/x', method: 'GET' }],
     ['载荷非对象', 42],
   ] as const) {

@@ -35,7 +35,9 @@ import {
   createAiAgent,
   updateAiAgent,
   setAiAgentStatus,
-  uploadAgentAvatar,
+  prepareAgentAvatar,
+  previewAgentAvatar,
+  publishAgentAvatar,
   clearAvatarUploadJournal,
   createAgentMandate,
   getAiRolePage,
@@ -65,6 +67,13 @@ interface AgentForm {
   greeting: string
   role_id: string
   temperature: number
+}
+
+interface PendingAvatarPreview {
+  objectKey: string
+  clientUploadId: string
+  adminId: string
+  agentId?: string
 }
 
 const EMPTY_FORM: AgentForm = {
@@ -106,6 +115,7 @@ export function AiAgentListPage() {
   const [mandateAgent, setMandateAgent] = useState<AiAgentListItem | null>(null)
   const [mandateForm, setMandateForm] = useState({ maxAmount: '', maxTotal: '', expiresInDays: '7' })
   const [avatarUploading, setAvatarUploading] = useState(false)
+  const [avatarPendingConfirmation, setAvatarPendingConfirmation] = useState<PendingAvatarPreview | null>(null)
   const adminId = useAuthStore((state) => state.isAuthenticated ? state.admin?.id : undefined)
   // Garage 私桶裸 URL 直读 403：加载失败后回退本地 blob 预览，再失败降级占位符
   const [avatarLoadFailed, setAvatarLoadFailed] = useState(false)
@@ -121,6 +131,7 @@ export function AiAgentListPage() {
     }
     setAvatarFallbackUrl(null)
     setAvatarLoadFailed(false)
+    setAvatarPendingConfirmation(null)
   }, [])
 
   useEffect(
@@ -178,6 +189,7 @@ export function AiAgentListPage() {
       }
       toast.success(dialogMode === 'create' ? 'AI 助手已创建' : 'AI 助手已更新')
       queryClient.invalidateQueries({ queryKey: [LIST_KEY] })
+      resetAvatarPreview()
       setDialogOpen(false)
     },
     onError: (err: unknown) => toast.error(`保存失败: ${getErrorMessage(err)}`),
@@ -271,34 +283,36 @@ export function AiAgentListPage() {
   const handleAvatarChange = useCallback(
     async (file: File | undefined) => {
       if (!file) return
+      avatarUploadRef.current?.abort()
+      resetAvatarPreview()
       const controller = new AbortController()
       avatarUploadRef.current = controller
       setAvatarUploading(true)
+      const agentId = form.user_id ? String(form.user_id) : undefined
       try {
-        // C08（V3-13）direct-v1：application 主体 = agent 自身 uid（edit）；
-        // create 模式 agent 未建号，由 API 层取临时标识。
-        const { url, objectKey, clientUploadId } = await uploadAgentAvatar(file, {
-          agentId: form.user_id ? String(form.user_id) : undefined,
+        // 先完成私有 winner，再通过服务端 preview mint 获取真实存储字节；
+        // 不在上传阶段 publish，管理员确认后才发布公开头像。
+        const prepared = await prepareAgentAvatar(file, {
+          agentId,
           signal: controller.signal,
         })
         if (controller.signal.aborted) return
-        // 保留本地 blob 作为 <img> onError 后的回退
-        // 预览源；表单仍提交服务端 URL，后端存 user.avatar
-        if (avatarObjectUrlRef.current) URL.revokeObjectURL(avatarObjectUrlRef.current)
-        const objectUrl = URL.createObjectURL(file)
+        const previewBlob = await previewAgentAvatar(prepared.objectKey, agentId, {
+          signal: controller.signal,
+        })
+        if (controller.signal.aborted) return
+        const objectUrl = URL.createObjectURL(previewBlob)
         avatarObjectUrlRef.current = objectUrl
         setAvatarFallbackUrl(objectUrl)
         setAvatarLoadFailed(false)
-        setForm((prev) => ({
-          ...prev,
-          avatar: url,
-          avatar_object_key: objectKey,
-          avatar_client_upload_id: clientUploadId,
-          avatar_admin_id: String(adminId),
-        }))
-        toast.success('头像已上传，保存后生效')
+        setAvatarPendingConfirmation({
+          ...prepared,
+          adminId: String(adminId ?? ''),
+          agentId,
+        })
+        toast.success('头像预览已生成；确认后才会发布')
       } catch (err) {
-        if (!controller.signal.aborted) toast.error(`头像上传失败: ${getErrorMessage(err)}`)
+        if (!controller.signal.aborted) toast.error(`头像上传或预览失败: ${getErrorMessage(err)}`)
       } finally {
         if (avatarUploadRef.current === controller) {
           avatarUploadRef.current = null
@@ -306,11 +320,51 @@ export function AiAgentListPage() {
         }
       }
     },
-    [form.user_id, adminId],
+    [form.user_id, adminId, resetAvatarPreview],
   )
+
+  const handleAvatarConfirm = useCallback(async () => {
+    const pending = avatarPendingConfirmation
+    if (!pending) return
+    if (!adminId || pending.adminId !== String(adminId)) {
+      toast.error('管理员会话已切换，请重新选择头像')
+      return
+    }
+    const controller = new AbortController()
+    avatarUploadRef.current = controller
+    setAvatarUploading(true)
+    try {
+      const url = await publishAgentAvatar(pending.objectKey, pending.agentId, controller.signal)
+      if (controller.signal.aborted) return
+      setForm((prev) => ({
+        ...prev,
+        avatar: url,
+        avatar_object_key: pending.objectKey,
+        avatar_client_upload_id: pending.clientUploadId,
+        avatar_admin_id: pending.adminId,
+      }))
+      setAvatarPendingConfirmation(null)
+      toast.success('头像已确认并发布，保存后生效')
+    } catch (err) {
+      if (!controller.signal.aborted) toast.error(`头像发布失败: ${getErrorMessage(err)}`)
+    } finally {
+      if (avatarUploadRef.current === controller) {
+        avatarUploadRef.current = null
+        setAvatarUploading(false)
+      }
+    }
+  }, [avatarPendingConfirmation, adminId])
+
+  const handleAvatarDiscard = useCallback(() => {
+    resetAvatarPreview()
+  }, [resetAvatarPreview])
 
   const handleSubmit = useCallback(() => {
     if (avatarUploading) return
+    if (avatarPendingConfirmation) {
+      toast.error('请先确认或取消当前头像预览')
+      return
+    }
     if (form.avatar_client_upload_id && (!adminId || form.avatar_admin_id !== String(adminId))) {
       toast.error('管理员会话已切换，请重新选择头像')
       return
@@ -341,7 +395,7 @@ export function AiAgentListPage() {
       temperature: form.temperature,
     }
     upsertMutation.mutate(input)
-  }, [form, dialogMode, upsertMutation, avatarUploading, adminId])
+  }, [form, dialogMode, upsertMutation, avatarUploading, avatarPendingConfirmation, adminId])
 
   const columns = useMemo<LegacyColumnDef<AiAgentListItem>[]>(
     () => [
@@ -437,8 +491,9 @@ export function AiAgentListPage() {
   })
 
   // 首选服务端 URL（公网/公开桶时直读可用）；403 失败后回退本地 blob，再退占位符
-  const avatarImgSrc =
-    avatarLoadFailed && avatarFallbackUrl ? avatarFallbackUrl : form.avatar
+  const avatarImgSrc = avatarPendingConfirmation && avatarFallbackUrl
+    ? avatarFallbackUrl
+    : avatarLoadFailed && avatarFallbackUrl ? avatarFallbackUrl : form.avatar
   const avatarUnavailable = avatarLoadFailed && !avatarFallbackUrl
 
   if (isLoading) return <LoadingState message="加载 AI 助手列表..." />
@@ -488,7 +543,10 @@ export function AiAgentListPage() {
 
       {/* 新建/编辑对话框 */}
       <Dialog open={dialogOpen} onOpenChange={(open) => {
-        if (!open) avatarUploadRef.current?.abort()
+        if (!open) {
+          avatarUploadRef.current?.abort()
+          resetAvatarPreview()
+        }
         setDialogOpen(open)
       }}>
         <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
@@ -572,7 +630,7 @@ export function AiAgentListPage() {
               />
             </div>
             <div className="flex items-center gap-4 rounded-lg border p-4">
-              {form.avatar && !avatarUnavailable ? (
+              {avatarImgSrc && !avatarUnavailable ? (
                 <img
                   data-testid="avatar-preview"
                   src={avatarImgSrc}
@@ -582,7 +640,7 @@ export function AiAgentListPage() {
                 />
               ) : (
                 <div
-                  data-testid={form.avatar ? 'avatar-preview-fallback' : undefined}
+                  data-testid={avatarImgSrc ? 'avatar-preview-fallback' : undefined}
                   className="flex h-14 w-14 items-center justify-center rounded-full bg-muted px-1 text-center text-xs text-muted-foreground"
                 >
                   {form.avatar ? '不可预览' : '无头像'}
@@ -590,7 +648,9 @@ export function AiAgentListPage() {
               )}
               <div className="space-y-1">
                 <span className="font-medium">头像</span>
-                <p className="text-xs text-muted-foreground">上传后保存到 Garage，随用户资料展示</p>
+                <p className="text-xs text-muted-foreground">
+                  上传后先获取服务端预览；确认发布后，再随用户资料展示
+                </p>
                 {avatarUnavailable && form.avatar ? (
                   <p
                     data-testid="avatar-url-fallback"
@@ -600,6 +660,28 @@ export function AiAgentListPage() {
                     {form.avatar}
                   </p>
                 ) : null}
+                {avatarPendingConfirmation ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      data-testid="avatar-confirm"
+                      disabled={avatarUploading}
+                      onClick={() => void handleAvatarConfirm()}
+                    >
+                      {avatarUploading ? '发布中...' : '确认使用并发布'}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      disabled={avatarUploading}
+                      onClick={handleAvatarDiscard}
+                    >
+                      取消预览
+                    </Button>
+                  </div>
+                ) : null}
                 <Button
                   type="button"
                   variant="outline"
@@ -608,7 +690,7 @@ export function AiAgentListPage() {
                   onClick={() => avatarInputRef.current?.click()}
                 >
                   <Upload className="mr-1 h-3.5 w-3.5" />
-                  {avatarUploading ? '上传中...' : '上传头像'}
+                  {avatarUploading ? '处理中...' : '上传头像'}
                 </Button>
                 <input
                   ref={avatarInputRef}
@@ -696,7 +778,7 @@ export function AiAgentListPage() {
             <Button variant="outline" onClick={() => { avatarUploadRef.current?.abort(); setDialogOpen(false) }}>
               取消
             </Button>
-            <Button onClick={handleSubmit} disabled={upsertMutation.isPending || avatarUploading}>
+            <Button onClick={handleSubmit} disabled={upsertMutation.isPending || avatarUploading || Boolean(avatarPendingConfirmation)}>
               {upsertMutation.isPending ? '保存中...' : '保存'}
             </Button>
           </DialogFooter>
