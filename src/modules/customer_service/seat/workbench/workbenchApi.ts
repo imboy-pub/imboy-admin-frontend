@@ -1,4 +1,4 @@
-import { parseUploadSession } from '@/lib/attachmentUploadJournal'
+import { parseUploadSession, parseS3DownloadGrant } from '@/lib/attachmentUploadJournal'
 /**
  * SEAT-02：坐席工作台 API client（复用 SEAT-01 SeatApiClient，不新增传输栈）。
  *
@@ -323,13 +323,17 @@ export class SeatWorkbenchApi {
   }
 
   /**
-   * CS-WEB-01：附件内容字节（后端真实合同，imboy_router.erl:1803：
-   * GET /api/v1/enterprise/organizations/:org_id/assets/:id/content →
-   * eb_tenant_handler#asset_content；Seat JWT 认证域 + asset.read）。
-   * workspace_id 是后端必填 query（CS-BE-02 workspace 门：缺参 422
-   * missing_workspace_id——真实集成 CS-INT-03 实证补齐）。
-   * 成功 = 原始字节流 Blob（非 {code,msg,payload} 信封）；失败按 HTTP
-   * 状态/信封 code 分类（401/403/404…）。调用方负责 ObjectURL 生命周期。
+   * V3 下载直连 + GAP-1 重签（B01 冻结 §1/§3 + B4 Garage 实桶证据）：
+   * ① 同域 mint：GET /api/v1/seat/enterprise/organizations/:org/assets/:id/content
+   *    （Seat JWT 认证域 + asset.read；workspace_id 必填 query，CS-BE-02）→
+   *    60s 授权载荷 {url, expires_at, method:'GET'}（fail-closed 投影）；
+   * ② S3 presigned GET 直连（credentials 'omit'、redirect 'error'、零
+   *    Authorization/Cookie——Seat Bearer 绝不出域到对象存储）；S3 任意 4xx
+   *    （Garage 过期=400）→ 重 mint 重试一次，仍失败才冒泡。
+   * 同源代理 Blob 回退已退役：载荷缺 url 即 fail-closed 错误（无静默回退）。
+   * mint 失败按信封 code/HTTP 状态分类（revoked/expired/forbidden 语义由后端
+   * 码位承载）；S3 终态失败映射现行最接近码位。调用方负责 ObjectURL 生命周期
+   * （sessionView 预览/下载 60s revoke 纪律不变）。
    */
   async fetchAssetContent(
     orgId: EntityId,
@@ -337,10 +341,14 @@ export class SeatWorkbenchApi {
     assetId: EntityId,
     signal?: AbortSignal,
   ): Promise<Blob> {
-    return this.client.requestBlob(seatAssetContentPath(orgId, assetId), {
-      signal,
-      query: { workspace_id: workspaceId },
-    })
+    const mint = async () => {
+      const payload = await this.client.request(seatAssetContentPath(orgId, assetId), {
+        signal,
+        query: { workspace_id: workspaceId },
+      })
+      return parseS3DownloadGrant(payload)
+    }
+    return this.client.downloadObject(mint, signal)
   }
 
   /**

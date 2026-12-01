@@ -215,6 +215,10 @@ export function createWidgetController(deps: ControllerDeps) {
     stream?.stop()
     lastCursor = '0'
     deduper.reset()
+    // G3 修复：'retry' 会把消息列表整体重置（initialChatState），旧缩略图/
+    // 预览 blob: URL 失去宿主——teardown 前逐个 revoke（回收时机前移，
+    // 长会话不再累积到 closeAndCleanup）。
+    revokeTrackedObjectUrls()
     dispatch({ type: 'retry' })
     dispatch({ type: 'bootstrap_started' })
     try {
@@ -330,7 +334,7 @@ export function createWidgetController(deps: ControllerDeps) {
         unread += agentDelta
         reportUnread()
       }
-      // CS-WGT-01：历史图片附件缩略（授权代理拉取 → 内存 blob: URL）。
+      // CS-WGT-01：历史图片附件缩略（60s 授权直连拉取 → 内存 blob: URL）。
       await hydrateImageThumbnails()
     } catch (error) {
       if (generation !== lifecycle) return
@@ -441,7 +445,7 @@ export function createWidgetController(deps: ControllerDeps) {
   }
 
   // -------------------------------------------------------------------------
-  // CS-WGT-01：历史附件内容（授权代理拉取 → 内存 blob: URL）
+  // CS-WGT-01：历史附件内容（授权 mint + S3 直连拉取 → 内存 blob: URL）
   // -------------------------------------------------------------------------
 
   /** 图片 MIME 判定（image/*；SVG 经 <img> 渲染脚本不执行，预览面安全）。 */

@@ -47,8 +47,8 @@ type ChatAttachment = {
 
 /**
  * 历史/服务端投影附件（CS-WGT-01，来源 = 历史消息 assets 五键白名单）。
- * 内容一律经 visit-token 授权代理按需拉取；thumbnailUrl 只可能是内存
- * blob: URL（路径零凭证，无 token/object key 可泄）。
+ * 内容一律经 visit-token 授权 mint + 60s S3 直连按需拉取（B01 §3）；
+ * thumbnailUrl 只可能是内存 blob: URL（零业务凭据，无 token/object key 可泄）。
  */
 export type MessageAsset = {
   assetId: string

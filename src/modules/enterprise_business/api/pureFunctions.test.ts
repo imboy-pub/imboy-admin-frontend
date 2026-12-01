@@ -93,22 +93,36 @@ describe('enterprise_business api paths (A01)', () => {
     expect(secondParams.after_id).toBe('111111111111111111')
   })
 
-  it('附件内容走授权代理流式端点并要求 actor_user_id', async () => {
-    const calls = stubGet(() => {
-      const blob = new Blob(['hello'])
-      return { data: blob, headers: { 'content-type': 'text/plain', 'x-asset-sha256': 'abc' } }
-    })
-    const result = await fetchEbAssetContent(SCOPE, '4444444444444444444', '5555555555555555555')
-    expect(result.sizeBytes).toBe(5)
-    expect(result.contentType).toBe('text/plain')
-    const url = calls[0]?.url ?? ''
-    expect(
-      url.startsWith('/enterprise-business/organizations/1234567890123456789/assets/4444444444444444444/content')
-    ).toBe(true)
-    // 流式端点的必填参数随 URL 查询串走
-    expect(url.includes(`workspace_id=${encodeURIComponent(SCOPE.workspaceId)}`)).toBe(true)
-    expect(url.includes('actor_user_id=5555555555555555555')).toBe(true)
-    expect(url.includes('/api/v1')).toBe(false)
+  it('附件内容走 V3 下载直连（mint 信封 + S3 presigned GET）并要求 actor_user_id', async () => {
+    const calls = stubGet(() => ({
+      data: { code: 0, msg: 'success', payload: { url: 'https://objects.example.test/b/eb/x?X-Amz-Expires=60', expires_at: 1900000000, method: 'GET' } },
+    }))
+    const previousFetch = globalThis.fetch
+    const s3Inits: RequestInit[] = []
+    globalThis.fetch = (async (_input: string | URL, init?: RequestInit) => {
+      s3Inits.push((init ?? {}) as RequestInit)
+      return new Response(new Blob(['hello']), { status: 200, headers: { 'Content-Type': 'text/plain' } })
+    }) as typeof globalThis.fetch
+    try {
+      const result = await fetchEbAssetContent(SCOPE, '4444444444444444444', '5555555555555555555')
+      expect(result.sizeBytes).toBe(5)
+      expect(result.contentType).toBe('text/plain')
+      expect(result.expiresAt).toBe(1900000000)
+      const url = calls[0]?.url ?? ''
+      expect(
+        url.startsWith('/enterprise-business/organizations/1234567890123456789/assets/4444444444444444444/content')
+      ).toBe(true)
+      // mint 端点的必填参数随 URL 查询串走
+      expect(url.includes(`workspace_id=${encodeURIComponent(SCOPE.workspaceId)}`)).toBe(true)
+      expect(url.includes('actor_user_id=5555555555555555555')).toBe(true)
+      expect(url.includes('/api/v1')).toBe(false)
+      // S3 直连第二跳：零业务凭据头合同（B01 §3）
+      expect(s3Inits).toHaveLength(1)
+      expect(s3Inits[0]?.credentials).toBe('omit')
+      expect(s3Inits[0]?.redirect).toBe('error')
+    } finally {
+      globalThis.fetch = previousFetch
+    }
   })
 
   it('缺 scope/ID fail-closed，零网络调用', async () => {
