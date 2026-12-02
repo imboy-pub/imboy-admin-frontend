@@ -20,6 +20,11 @@ on:
 permissions:
   contents: read
 
+# A newer PR commit supersedes the previous run; main/dev pushes remain uninterrupted.
+concurrency:
+  group: admin-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   # ----------------------------------------------------------------
   # 1) React lint + typecheck + knip (T2.6 落地的 pnpm run check 拆开)
