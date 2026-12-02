@@ -86,10 +86,10 @@ bun run test:e2e
 2. 提交前自查：`bun run check`（lint + typecheck + knip）与 `bun run test` 全绿。
 3. PR 描述使用模板 [.github/pull_request_template.md](./.github/pull_request_template.md)，其自检清单涵盖：
    - 规范项：`EntityId`、`DataTablePagination`、模块边界、双语文档规则
-   - 质量门：lint（ratchet ≤37）、typecheck（ratchet ≤31）、knip（ratchet ≤35）、单测全绿、E2E 关键流
+   - 质量门：lint / typecheck / knip 零容忍直跑门（exit 0，无阈值；旧「ratchet ≤37/≤31/≤35」机制已于 2026-11-28 移除，见 `quality.yml` 头注）、单测全绿、E2E 关键流
    - 契约变更：跨仓（imboy / imboyapp）同步发版要求
    - 安全：无硬编码凭据（gitleaks）、无 `console.log` 残留
-4. CI（`.github/workflows/`）：`quality.yml`（lint+tsc+knip+secrets）、`ci.yml`、`admin-e2e.yml`、`widget-pairing.yml`（跨仓挂件资产配对门）；合并前全部 status check 须通过。
+4. CI（`.github/workflows/`）：`quality.yml`（lint+tsc+knip+secrets）、`ci.yml`（含跨仓契约 7 测定向门、覆盖率门与 docker-images）、`admin-e2e.yml`、`widget-pairing.yml`（跨仓挂件资产配对门）、`security-scan.yml`（Semgrep+Trivy，见下节）；合并前全部 status check 须通过。另有非 PR 阻断门工作流：`admin-nightly-hybrid.yml`（每晚真实后端混合池 E2E）、`mirror.yml`（push 后镜像 gitee/gitcode）、`dependabot-auto-merge.yml`（依赖 PR 分诊与 patch 自动合并）。
 
 ## 自动安全扫描
 
@@ -113,7 +113,7 @@ Semgrep 的 `warn` / `warning` 级解析、规则匹配或超时诊断不单独�
 
 Dependabot/fork 的普通 PR 可上传 SARIF。若 Dependabot authored 的 squash merge 使 `push` 运行只有只读 token，上传可能返回 403；由有权限维护者发起新的 `workflow_dispatch` 获取该提交的报告，并评估后续合并方式。不要为解决此问题改用 `pull_request_target` 执行 PR 代码或忽略上传错误。
 
-外部 Actions 固定到完整提交 SHA，注释保留版本；既有 Dependabot 的 `github-actions` 更新继续适用。Semgrep/Trivy 引擎版本固定在 workflow 中，需要随升级验证。Semgrep Registry 规则和 Trivy 漏洞数据库随上游更新，因此即使代码不变，发现也可能变化。误报或例外应逐项记录理由并审阅，不用排除整个业务目录压低数量。
+外部 Actions 固定到完整提交 SHA，注释保留版本；既有 Dependabot 的 `github-actions` 更新继续适用。依赖更新走 `.github/dependabot.yml` 的单周度 multi-ecosystem group（`weekly-dependencies`：Bun 与 GitHub Actions 合并为一个 PR，`open-pull-requests-limit: 1`）；仅 patch 级 consolidated 更新由 `dependabot-auto-merge.yml` 在全部必需 CI job 对精确 head 验证通过后自动 squash 合并，minor / major / security / ungrouped 一律人工处理。Semgrep/Trivy 引擎版本固定在 workflow 中，需要随升级验证。Semgrep Registry 规则和 Trivy 漏洞数据库随上游更新，因此即使代码不变，发现也可能变化。误报或例外应逐项记录理由并审阅，不用排除整个业务目录压低数量。
 
 ### 本仓覆盖边界
 

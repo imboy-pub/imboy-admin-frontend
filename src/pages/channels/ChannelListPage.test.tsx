@@ -101,7 +101,7 @@ name: `channel-${keyword ?? 'default'}-${page}`,
 	                owner_id: 1001,
                 custom_id: 'tech_news',
                 description: 'desc',
-                avatar: 'https://s3.imboy.pub/channel/flutter_dev.png',
+                avatar: 'https://s3.assets.example.invalid/channel/flutter_dev.png',
                 subscriber_count: 12,
                 status: 1,
                 created_at: '2026-02-28 10:00:00',
@@ -143,10 +143,11 @@ name: `channel-${keyword ?? 'default'}-${page}`,
       expect(view.container.textContent).toContain('频道管理')
       expect(view.container.textContent).toContain('channel-default-1')
     })
+    // 无 host 黑名单：非空 avatar URL 直接渲染 <img>（jsdom 不触发图片加载事件）
     await waitFor(() => {
-      expect(view.getAllByTestId('channel-avatar-fallback').length).toBeGreaterThan(0)
+      expect(view.getAllByTestId('channel-avatar-image').length).toBeGreaterThan(0)
     })
-    expect(view.queryByTestId('channel-avatar-image')).toBeNull()
+    expect(view.queryByTestId('channel-avatar-fallback')).toBeNull()
 
     const keywordInput = view.getByPlaceholderText('搜索频道名称...') as HTMLInputElement
 
@@ -230,6 +231,65 @@ name: `channel-${keyword ?? 'default'}-${page}`,
     await waitFor(() => {
       expect(view.container.textContent).toContain('channel-messages-route:8')
     })
+  })
+
+  it('falls back to initial placeholder when avatar image fails to load', async () => {
+    mutableClient.get = async (url: string) => {
+      if (url !== '/channel/list') {
+        throw new Error(`unexpected GET url: ${url}`)
+      }
+      return {
+        data: {
+          code: 0,
+          msg: 'ok',
+          payload: {
+            items: [
+              {
+                id: 9,
+                name: 'broken-avatar-channel',
+                visibility: 0,
+                access_type: 0,
+                join_policy: 0,
+                owner_id: 1002,
+                custom_id: 'broken_avatar',
+                description: 'desc',
+                avatar: 'https://s3.assets.example.invalid/channel/missing.png',
+                subscriber_count: 3,
+                status: 1,
+                created_at: '2026-02-28 10:00:00',
+                updated_at: '2026-02-28 10:00:00',
+              },
+            ],
+            page: 1,
+            size: 10,
+            total: 1,
+            total_pages: 1,
+          },
+        },
+      }
+    }
+
+    let view: ReturnType<typeof renderChannelListPage>
+    await act(async () => {
+      view = renderChannelListPage()
+    })
+
+    await waitFor(() => {
+      expect(view.getAllByTestId('channel-avatar-image').length).toBeGreaterThan(0)
+    })
+
+    // 模拟头像 URL 加载失败（403/不可达）：onError 触发后回退首字母占位符
+    await act(async () => {
+      const images = view.getAllByTestId('channel-avatar-image')
+      for (const img of images) {
+        fireEvent.error(img)
+      }
+    })
+
+    await waitFor(() => {
+      expect(view.getAllByTestId('channel-avatar-fallback').length).toBeGreaterThan(0)
+    })
+    expect(view.queryByTestId('channel-avatar-image')).toBeNull()
   })
 
   it('shows error state when API fails', async () => {

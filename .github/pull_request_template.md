@@ -29,9 +29,9 @@
 
 ### 质量门（自动跑，但请提前自查）
 
-- [ ] `bun run lint` 通过 / 无新增 issue（ratchet 上限 37）
-- [ ] `bun run typecheck` 通过 / TS errors ≤ 31（ratchet）
-- [ ] `bun run deadcode` (knip) 不增（ratchet 35）
+- [ ] `bun run lint` 通过（零容忍门，exit 0；旧「ratchet 上限 37」机制已于 2026-11-28 移除）
+- [ ] `bun run typecheck` 通过（零容忍门，0 errors；旧「ratchet ≤31」机制已移除）
+- [ ] `bun run deadcode` (knip) 通过（零容忍门；旧「ratchet 35」机制已移除）
 - [ ] `bun run test` 全绿（测试文件隔离运行）
 - [ ] `bun run test:e2e` (Playwright) 关键 flow 通过
 - [ ] 验证证据合规：SKIP/空测试集/测试未执行/环境不完整不判 PASS；独立验证判定落任务包 `evidence/verdict.json`（最小 schema 见主仓 `imboy/docs/reference/engineering/ai-engineering/VERIFICATION_POLICY.md`）

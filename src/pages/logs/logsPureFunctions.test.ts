@@ -3,7 +3,7 @@
  *   AuditLogPage:          toTimestamp, prettyJson
  *   UserCollectManagePage: toKindLabel, buildInfoPreview
  *   UserTagManagePage:     toSceneLabel
- *   ChannelListPage:       avatarInitial, shouldBlockChannelAvatar
+ *   ChannelListPage:       avatarInitial
  *   ReportCenterPage:      normalizeTargetType
  */
 import { describe, expect, it } from 'bun:test'
@@ -255,47 +255,6 @@ describe('avatarInitial', () => {
 
   it('handles Chinese characters', () => {
     expect(avatarInitial('频道名')).toBe('频')
-  })
-})
-
-// ---------------------------------------------------------------------------
-// shouldBlockChannelAvatar — ChannelListPage.tsx
-// ---------------------------------------------------------------------------
-
-const BLOCKED_CHANNEL_AVATAR_HOSTS = new Set([
-  'example.com',
-  'blocked.example.org',
-])
-
-function shouldBlockChannelAvatar(url: string): boolean {
-  try {
-    const normalized = url.startsWith('//') ? `https:${url}` : url
-    const parsed = new URL(normalized, 'https://imboy.local')
-    return BLOCKED_CHANNEL_AVATAR_HOSTS.has(parsed.hostname.toLowerCase())
-  } catch {
-    return false
-  }
-}
-
-describe('shouldBlockChannelAvatar', () => {
-  it('blocks URL matching blocked host', () => {
-    expect(shouldBlockChannelAvatar('https://example.com/avatar.jpg')).toBe(true)
-  })
-
-  it('does not block URL with allowed host', () => {
-    expect(shouldBlockChannelAvatar('https://cdn.imboy.com/avatar.jpg')).toBe(false)
-  })
-
-  it('handles protocol-relative URL', () => {
-    expect(shouldBlockChannelAvatar('//example.com/img.jpg')).toBe(true)
-  })
-
-  it('returns false for invalid URL', () => {
-    expect(shouldBlockChannelAvatar('not a url %%')).toBe(false)
-  })
-
-  it('matches blocked host case-insensitively', () => {
-    expect(shouldBlockChannelAvatar('https://EXAMPLE.COM/img.jpg')).toBe(true)
   })
 })
 

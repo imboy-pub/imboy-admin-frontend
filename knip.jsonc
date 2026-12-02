@@ -96,7 +96,14 @@
     "tests/e2e/customer-service-p2/helpers/static-host-p2.mjs",
     // 浏览器旅程 runner：被 imboy 仓 QA 文档（docs/qa/customer-service-*-browser-*.md）
     // 经 IMBOY_CS_BROWSER_RUNNER 环境变量按路径动态调用（跨仓 harness 约定）
-    "scripts/test/customer-service-browser-journey.mjs"
+    "scripts/test/customer-service-browser-journey.mjs",
+    // —— S3S-V3 验收工具（2026-12-02 随 da01414 合入；均为手动 CLI 入口，非
+    //    package.json scripts 挂载，故 knip 静态识别不到）——
+    // w602 逐组验收 runner 以 `bunx playwright test -c` 手动加载的验收 config
+    "playwright.admin-acceptance.config.ts",
+    // trace.zip 网络证据抽取器（手动执行：bun scripts/w602-trace-network-extract.mts
+    // <traceDir> <outJson>，产出脱敏 S3 网络证据 JSON）
+    "scripts/w602-trace-network-extract.mts"
   ],
   "ignoreBinaries": [
     // E2E 后端编排使用系统安装的 PostgreSQL 和 Erlang 工具。
