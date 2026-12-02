@@ -146,9 +146,9 @@ export function LoginPage() {
     setValue('captcha', '')
   }, [setValue])
 
-  // 初始化获取 csrf_token、public_key 和验证码（失败时设错误态并提示）
+  // 初始化获取 csrf_token、public_key 和验证码（失败时设错误态并提示）；
+  // 不在函数入口同步 setState（effect 首次调用时初始错误态本就是 false，重试入口在 onClick 中自行清除）
   const initLoginPage = useCallback(async () => {
-    setInitError(false)
     try {
       const pageData = await getLoginPage()
       setCsrfToken(pageData.csrf_token)
@@ -165,7 +165,8 @@ export function LoginPage() {
   }, [refreshCaptcha])
 
   useEffect(() => {
-    initLoginPage()
+    // 经微任务调用：初始化内的 setState 发生在回调中，而非 effect 体内同步执行
+    queueMicrotask(() => { void initLoginPage() })
   }, [initLoginPage])
 
   useEffect(() => () => loginRequest.current?.abort(), [])
@@ -239,7 +240,13 @@ export function LoginPage() {
           <CardDescription>请输入您的账号和密码登录</CardDescription>
         </CardHeader>
         <CardContent>
-          <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+          {/* 在事件回调内组装提交处理器：onSubmit 读取 ref 只发生在事件触发时，而非渲染期 */}
+          <form
+            onSubmit={(event) => {
+              void handleSubmit(onSubmit)(event)
+            }}
+            className="space-y-4"
+          >
             <div className="space-y-2">
               <Label htmlFor="account">账号</Label>
               <Input
@@ -302,7 +309,14 @@ export function LoginPage() {
                   </button>
                 ) : (
                   initError && (
-                    <Button type="button" variant="outline" onClick={initLoginPage}>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => {
+                        setInitError(false)
+                        void initLoginPage()
+                      }}
+                    >
                       重试
                     </Button>
                   )

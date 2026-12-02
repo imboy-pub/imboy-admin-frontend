@@ -121,7 +121,9 @@ function useSendRevocation(
   }, [prefix, writeRevoked, generation, controllersRef, setEntries, writablePrefixes])
   const isWritable = useCallback(() => !writeRevoked && generation === generations.current[prefix],
     [prefix, writeRevoked, generation])
-  return { isWritable, denied }
+  // 供回调读取当前拒绝集合（ref 在本作用域内创建，回调读取 .current 无需列入依赖）
+  const isDenied = useCallback((scopeKey: string) => denied.current.has(scopeKey), [])
+  return { isWritable, isDenied, denied }
 }
 
 function useSendCache(key: string, prefix: string, writeRevoked: boolean, writablePrefixes: string[] | undefined) {
@@ -131,7 +133,7 @@ function useSendCache(key: string, prefix: string, writeRevoked: boolean, writab
   const authEpoch = useRef(0)
   const mounted = useRef(true)
   const scopeEpoch = useRef(0)
-  const { isWritable, denied } = useSendRevocation(prefix, writeRevoked, controllers, setEntries, writablePrefixes)
+  const { isWritable, isDenied, denied } = useSendRevocation(prefix, writeRevoked, controllers, setEntries, writablePrefixes)
   useLayoutEffect(() => { scopeEpoch.current += 1 }, [key])
   useEffect(() => {
     mounted.current = true
@@ -147,11 +149,11 @@ function useSendCache(key: string, prefix: string, writeRevoked: boolean, writab
   const isCurrent = useCallback(() => mounted.current && authState.status === 'authenticated'
     && useSeatAuthStore.getState() === authState && isWritable(), [authState, isWritable])
   const begin = useCallback((queryOnly: boolean) => {
-    if (!isCurrent() || (!queryOnly && denied.current.has(key)) || controllers.current[key] !== undefined) return null
+    if (!isCurrent() || (!queryOnly && isDenied(key)) || controllers.current[key] !== undefined) return null
     const controller = new AbortController()
     controllers.current = { ...controllers.current, [key]: controller }
     return controller
-  }, [isCurrent, key, denied])
+  }, [isCurrent, isDenied, key])
   const updateEntry = useCallback((scopeKey: string, epoch: number, update: (_entry: SendEntry) => SendEntry) => {
     if (epoch !== authEpoch.current || !mounted.current) return
     setEntries((previous) => epoch === authEpoch.current
@@ -162,9 +164,9 @@ function useSendCache(key: string, prefix: string, writeRevoked: boolean, writab
     updateEntry(key, authEpoch.current, (previous) => ({
       ...previous, draft: update(previous.draft), revision: previous.revision + 1,
       attempt: previous.attempt?.unknown ? previous.attempt : null,
-      error: previous.attempt?.unknown || denied.current.has(key) ? previous.error : null,
+      error: previous.attempt?.unknown || isDenied(key) ? previous.error : null,
     }))
-  }, [isCurrent, key, updateEntry, denied])
+  }, [isCurrent, isDenied, key, updateEntry])
   const finish = useCallback((scopeKey: string, epoch: number, controller: AbortController) => {
     if (controllers.current[scopeKey] === controller) {
       const { [scopeKey]: _finished, ...remaining } = controllers.current

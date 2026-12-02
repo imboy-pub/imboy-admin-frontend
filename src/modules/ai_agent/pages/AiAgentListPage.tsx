@@ -169,9 +169,12 @@ export function AiAgentListPage() {
     return () => window.clearTimeout(timer)
   }, [categoryInput, params.category, setParams])
 
-  useEffect(() => {
+  // params.category 变化（重置筛选等）时同步输入框（渲染期依据上一次值调整状态，避免 effect 内同步 setState）
+  const [lastParamsCategory, setLastParamsCategory] = useState(params.category)
+  if (lastParamsCategory !== params.category) {
+    setLastParamsCategory(params.category)
     setCategoryInput(params.category)
-  }, [params.category])
+  }
 
   const { data, isLoading, error, refetch, dataUpdatedAt } = useQuery({
     queryKey: [LIST_KEY, requestParams],

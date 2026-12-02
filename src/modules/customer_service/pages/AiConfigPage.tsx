@@ -3,7 +3,7 @@ import { OrganizationWorkspacePicker } from '@/components/shared/OrganizationWor
  * AI 客服配置页（v4 P0-10 / 03-G 页面 1）。
  * G-1：权限 fail-closed（useAdminPermission）；G-2：无硬编码菜单。
  */
-import { useEffect, useState, type ReactElement } from 'react'
+import { useState, type ReactElement } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Bot } from 'lucide-react'
 import {
@@ -44,9 +44,12 @@ export function AiConfigPage(): ReactElement {
     enabled,
   })
 
-  useEffect(() => {
-    if (data) setDraft(data)
-  }, [data])
+  // 查询数据到达/刷新时重置草稿（渲染期依据上一次 data 调整状态，避免 effect 内同步 setState）
+  const [lastSyncedData, setLastSyncedData] = useState(data)
+  if (data && data !== lastSyncedData) {
+    setLastSyncedData(data)
+    setDraft(data)
+  }
 
   if (!permLoading && !canRead) {
     return <EmptyState title="无权限" description="缺少 customer_service:read 权限。" />
