@@ -87,7 +87,6 @@ const HISTORIC_ASSET_SHA256 = (): string => requiredEnv('IMBOY_ADMIN_E2E_V5_HIST
 const E2E_PORT = process.env.IMBOY_ADMIN_E2E_PORT || '8082'
 const APP_ORIGIN = process.env.IMBOY_ADMIN_E2E_BASE_URL || `http://127.0.0.1:${E2E_PORT}`
 const SEAT_ENTRY = `${APP_ORIGIN}/seat/index.html`
-const WIDGET_ENTRY = `${APP_ORIGIN}/widget/index.html`
 
 const JOURNAL_PREFIX = 'imboy:attachment:v5:'
 
