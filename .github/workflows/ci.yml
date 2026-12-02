@@ -3,16 +3,8 @@ name: Admin Frontend CI
 on:
   push:
     branches: [main, dev]
-    paths-ignore:
-      - '**/*.md'
-      - 'docs/**'
-      - 'website/**'
   pull_request:
     branches: [main, dev]
-    paths-ignore:
-      - '**/*.md'
-      - 'docs/**'
-      - 'website/**'
   workflow_dispatch:
     inputs:
       backend_sha:

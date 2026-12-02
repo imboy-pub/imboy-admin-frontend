@@ -13,16 +13,8 @@ name: admin Quality Gate
 on:
   push:
     branches: [main, dev]
-    paths-ignore:
-      - '**/*.md'
-      - 'docs/**'
-      - 'website/**'
   pull_request:
     branches: [main, dev]
-    paths-ignore:
-      - '**/*.md'
-      - 'docs/**'
-      - 'website/**'
   workflow_dispatch:
 
 permissions:
