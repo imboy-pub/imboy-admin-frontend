@@ -35,22 +35,10 @@ type ChannelListPageQuery = {
   organization_id: string
 }
 
-const BLOCKED_CHANNEL_AVATAR_HOSTS = new Set(['s3.imboy.pub'])
-
 function avatarInitial(name: string): string {
   const normalized = name.trim()
   if (normalized.length === 0) return '?'
   return normalized.charAt(0).toUpperCase()
-}
-
-function shouldBlockChannelAvatar(url: string): boolean {
-  try {
-    const normalized = url.startsWith('//') ? `https:${url}` : url
-    const parsed = new URL(normalized, 'https://imboy.local')
-    return BLOCKED_CHANNEL_AVATAR_HOSTS.has(parsed.hostname.toLowerCase())
-  } catch {
-    return false
-  }
 }
 
 type ChannelAvatarProps = {
@@ -61,8 +49,9 @@ type ChannelAvatarProps = {
 function ChannelAvatar({ src, name }: ChannelAvatarProps) {
   const [loadFailed, setLoadFailed] = useState(false)
   const normalizedSrc = typeof src === 'string' ? src.trim() : ''
-  const blocked = normalizedSrc.length > 0 && shouldBlockChannelAvatar(normalizedSrc)
-  const canRenderImage = normalizedSrc.length > 0 && !blocked && !loadFailed
+  // 头像 URL 加载失败（403/失效/不可达）时回退首字母占位符，不做 host 黑名单——
+  // 私有域名部署由运行时 onError 兜底，避免硬编码误伤自有域名客户。
+  const canRenderImage = normalizedSrc.length > 0 && !loadFailed
 
   if (canRenderImage) {
     return (
