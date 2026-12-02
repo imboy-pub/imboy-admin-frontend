@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import { Menu } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import type { EntityId } from '@/types/common'
@@ -74,6 +74,11 @@ function parseQuickJump(keyword: string): CommandItem | null {
     path: `${target.pathPrefix}${entityId}`,
     keywords: [entity, entityId],
   }
+}
+
+// 有效搜索关键词：至少 2 字符且不是快速跳转指令
+function isValidSearchKeyword(keyword: string): boolean {
+  return keyword.length >= 2 && parseQuickJump(keyword) === null
 }
 
 const ENTITY_TYPE_LABELS: Record<string, string> = {
@@ -179,22 +184,29 @@ export function Header() {
     }
   }, [])
 
-  // 防抖搜索
+  // 关键词输入：同步 searching 态；无效关键词立即清理过期结果（事件内 setState，避免 effect 内级联渲染）
+  const handleCommandKeywordChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const value = event.target.value
+    setCommandKeyword(value)
+    const keyword = value.trim()
+    if (isValidSearchKeyword(keyword)) {
+      setSearching(true)
+    } else {
+      setEntityResults([])
+      setSearching(false)
+    }
+  }
+
+  // 防抖搜索：仅处理有效关键词；无效关键词的即时清理在 onChange 中完成
   useEffect(() => {
     if (!commandOpen) return
     const keyword = commandKeyword.trim()
+    if (!isValidSearchKeyword(keyword)) return
 
     if (searchTimerRef.current) {
       clearTimeout(searchTimerRef.current)
     }
 
-    if (keyword.length < 2 || parseQuickJump(keyword)) {
-      setEntityResults([])
-      setSearching(false)
-      return
-    }
-
-    setSearching(true)
     searchTimerRef.current = setTimeout(() => {
       performEntitySearch(keyword)
     }, 300)
@@ -227,10 +239,21 @@ export function Header() {
     return [quickJumpCommand, ...entityCommands, ...baseCommands]
   }, [commandKeyword, quickJumpCommand, entityCommands])
 
-  // 搜索结果变化时重置选中索引
-  useEffect(() => {
+  // 搜索结果变化时重置选中索引（渲染期依据上一次列表调整状态，避免 effect 内同步 setState）
+  const [lastFilteredCommands, setLastFilteredCommands] = useState(filteredCommands)
+  if (lastFilteredCommands !== filteredCommands) {
+    setLastFilteredCommands(filteredCommands)
     setActiveIndex(0)
-  }, [filteredCommands])
+  }
+
+  // 关闭命令面板时重置面板状态（事件内 setState，避免 effect 内同步 setState）
+  const closeCommandPalette = useCallback(() => {
+    setCommandOpen(false)
+    setCommandKeyword('')
+    setActiveIndex(0)
+    setEntityResults([])
+    setSearching(false)
+  }, [])
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -241,7 +264,7 @@ export function Header() {
       }
 
       if (event.key === 'Escape') {
-        setCommandOpen(false)
+        closeCommandPalette()
       }
     }
 
@@ -249,16 +272,10 @@ export function Header() {
     return () => {
       window.removeEventListener('keydown', handleKeyDown)
     }
-  }, [])
+  }, [closeCommandPalette])
 
   useEffect(() => {
-    if (!commandOpen) {
-      setCommandKeyword('')
-      setActiveIndex(0)
-      setEntityResults([])
-      setSearching(false)
-      return
-    }
+    if (!commandOpen) return
 
     const timer = window.setTimeout(() => {
       commandInputRef.current?.focus()
@@ -275,8 +292,7 @@ export function Header() {
       keyword: commandKeyword.trim(),
     })
     navigate(command.path)
-    setCommandOpen(false)
-    setCommandKeyword('')
+    closeCommandPalette()
   }
 
   // 分组渲染：实体搜索结果 vs 导航命令
@@ -341,7 +357,7 @@ export function Header() {
       {commandOpen && (
         <div
           className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 pt-24"
-          onClick={() => setCommandOpen(false)}
+          onClick={closeCommandPalette}
         >
           <div
             className="w-full max-w-2xl rounded-lg border bg-background shadow-2xl"
@@ -352,7 +368,7 @@ export function Header() {
                 ref={commandInputRef}
                 placeholder="搜索用户、群组、频道或输入命令，例如：user 1024"
                 value={commandKeyword}
-                onChange={(event) => setCommandKeyword(event.target.value)}
+                onChange={handleCommandKeywordChange}
                 onKeyDown={(event) => {
                   if (event.key === 'ArrowDown') {
                     event.preventDefault()
