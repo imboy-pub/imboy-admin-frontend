@@ -219,7 +219,11 @@ async function openWidget(context: BrowserContext, installationTag: string): Pro
     }
     install()
   }, WIDGET_PUBLIC_ID())
-  await page.goto(WIDGET_ENTRY)
+  // U-AD-01 补验轮修复：直载走 `/w/<public_widget_id>`（main.ts boot 的 URL 末段
+  // 回退是设计内直连形态，见 main.ts L142-144）——init script 的 rAF 注入与 built
+  // bundle 的 boot 读存在竞态（静态资源快于 rAF 时空 id → bootstrap 422 循环）；
+  // URL 末段形态使 boot 无论竞态胜负都拿到正确 id。
+  await page.goto(`${APP_ORIGIN}/w/${WIDGET_PUBLIC_ID()}`)
   await expect(page.locator('#cs-widget-root')).not.toBeEmpty({ timeout: 30_000 })
   // 若 init script 的重试输给了模块加载（boot 已用 URL 末段回退锁定错误
   // context），在此处立即明确红，而不是下游 10s 超时或假证据。
