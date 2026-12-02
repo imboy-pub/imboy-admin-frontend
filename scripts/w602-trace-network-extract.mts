@@ -25,8 +25,9 @@ const OUT_JSON = process.argv[3] ?? 'test-results/admin-acceptance/s3-network-ev
 /** presigned URL 的签名相关 query 键（值必须掩码）。 */
 const MASK_QUERY_KEYS = new Set([
   'X-Amz-Signature', 'X-Amz-Credential', 'X-Amz-Date', 'X-Amz-Algorithm',
-  'XAmz-Signature', 'XAmz-Credential', 'XAmz-Date', 'X-Amz-SignedHeaders',
-  'signature', 'sig', 'token', 'expires', 'Expires', 'Amz-Signature',
+  'X-Amz-Security-Token', 'XAmz-Signature', 'XAmz-Credential', 'XAmz-Date',
+  'X-Amz-SignedHeaders', 'signature', 'sig', 'token', 'expires', 'Expires',
+  'Amz-Signature',
 ])
 /** 请求/响应头中若出现，只记键名与掩码值（S3 直连合同下不应出现）。 */
 const MASK_HEADER_KEYS = new Set([

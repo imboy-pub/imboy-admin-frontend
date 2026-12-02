@@ -4,7 +4,7 @@
 # 产物：每 suite 一份 reporter=json + list 日志 + 起止时间 + 退出码，落 PKG artifacts。
 set -u
 ADMIN="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PKG="${W602_PKG_ROOT:-/Users/leeyi/project/imboy.pub/_task_packages/_task_packages/IMBoy_S3_V3_OldClient_RealEnv_Acceptance_20261201}"
+PKG="${W602_PKG_ROOT:-/Users/leeyi/project/imboy.pub/_task_packages/IMBoy_S3_V3_OldClient_RealEnv_Acceptance_20261201}"
 ART="$PKG/artifacts/admin"
 CAND_SHA="$(cd "$ADMIN" && git rev-parse HEAD)"
 DRIVER="${V5_E2E_DRIVER:-garage}"
@@ -28,7 +28,7 @@ run_suite() { # $1 spec path  $2 artifact dir  $3 extra env (K=V K=V ...)
     echo "finished_at=$t1"
     echo "exit_code=$rc"
   } > "$adir/run-meta.txt"
-  sha256sum "$adir/playwright.out.log" "$adir/playwright.err.log" "$adir/report.json" >> "$adir/run-meta.txt" 2>/dev/null
+  shasum -a 256 "$adir/playwright.out.log" "$adir/playwright.err.log" "$adir/report.json" >> "$adir/run-meta.txt" 2>/dev/null
   echo "[run] $spec exit=$rc end=$t1"
   return $rc
 }
@@ -38,6 +38,7 @@ run_suite tests/e2e/enterprise-business-assets.spec.ts "$ART/enterprise-business
 r1=$?
 
 # ---- suite 3: widget-cs（需先 build:widget；无 driver 维度）----
+mkdir -p "$ART/widget-cs"
 ( cd "$ADMIN" && bun run build:widget ) > "$ART/widget-cs/build.log" 2>&1
 run_suite tests/e2e/widget-cs.spec.ts "$ART/widget-cs" ""
 r3=$?
