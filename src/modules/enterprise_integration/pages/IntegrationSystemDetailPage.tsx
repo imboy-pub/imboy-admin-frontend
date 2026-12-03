@@ -22,6 +22,7 @@ import {
 import { changeSystemStatus, getSystemDetail, newIdempotencyKey } from '../api/public'
 import { AccessKeyPanel } from '../components/AccessKeyPanel'
 import { SystemBindingPanel } from '../components/SystemBindingPanel'
+import { SystemDisplayNamePanel } from '../components/SystemDisplayNamePanel'
 import { WebhookConfigPanel } from '../components/WebhookConfigPanel'
 import { WebhookDeliveryPanel } from '../components/WebhookDeliveryPanel'
 
@@ -33,7 +34,7 @@ function toApiError(err: unknown): ApiErrorLike | null {
  * Admin 第三方系统集成接入 — 系统详情（`/enterprise/integration-systems/:id`）。
  *
  * 组合：生命周期（GI-04，CAS）→ 接入密钥（GI-05..08，secret 一次性）。
- * 绑定治理面板（GI-09..13，AD03）挂载于同页。
+ * 绑定治理面板（GI-09..13，AD03）、展示名受控修改（GI-15，AD05）挂载于同页。
  */
 export function IntegrationSystemDetailPage() {
   const params = useParams<{ id: string }>()
@@ -166,6 +167,11 @@ export function IntegrationSystemDetailPage() {
           </Card>
 
           <AccessKeyPanel systemId={systemId} systemArchived={archived} />
+
+          {/* AD05：System 发送者展示名受控修改（GI-15 / BE08 §D v0.9 草案；
+              创建即登记无「未配置」态，修改走 CAS expected_version 必填；
+              BE08 未实现时诚实失败） */}
+          <SystemDisplayNamePanel system={detail} />
 
           {/* AD03：企业来源绑定治理（GI-09..13 + GI-14 delta 候选；BE02 未实现时诚实失败） */}
           <SystemBindingPanel systemId={systemId} />

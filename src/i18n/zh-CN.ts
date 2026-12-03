@@ -397,6 +397,19 @@ export const zhCN = {
   'ent.integration.claim.colPrevOwner': '原 Owner',
   'ent.integration.claim.colNextOwner': '新 Owner',
   'ent.integration.claim.colEvidenceType': '证据类型',
+
+  /* ---------- System 发送者展示名受控修改（AD05，GI-15 / BE08 §D v0.9 草案） ---------- */
+  'ent.integration.displayName.panelTitle': '系统发送者展示名（display_name）',
+  'ent.integration.displayName.unwired': '系统显示名治理面未接线：后端 BE08 展示名端点（GI-15，v0.9 provisional）尚未实现，本面板不发起任何请求、不伪造数据。',
+  'ent.integration.displayName.provisionalHint': '端点为 BE08 §D v0.9 草案（GI-15，A0 冻结批注改号）：请求体仅 {display_name, expected_version}（CAS 必填，缺/错 → 409 version_conflict），终形以 INT01 冻结为准。',
+  'ent.integration.displayName.aliasGuardNote': '五别名防线（R1-b-A）：发送面（INT-09/10/50）请求体禁止携带 display_name 之外的任何发送者身字段（含 system_display_name）；本治理面请求体结构上仅含 display_name 与 expected_version。',
+  'ent.integration.displayName.currentLabel': '当前展示名',
+  'ent.integration.displayName.versionLabel': '配置版本（expected_version）',
+  'ent.integration.displayName.editAction': '修改展示名',
+  'ent.integration.displayName.inputLabel': '新展示名（1..256 字符；创建即登记，无「未配置」态）',
+  'ent.integration.displayName.submitAction': '提交修改（CAS）',
+  'ent.integration.displayName.cancelAction': '取消',
+  'ent.integration.displayName.successNotice': '展示名修改已受理，新配置版本 {version}（审计：integration_system_display_name_changed）',
 } as const
 
 export type I18nKey = keyof typeof zhCN

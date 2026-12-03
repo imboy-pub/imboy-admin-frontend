@@ -180,13 +180,14 @@ export const PAYLOAD_FORBIDDEN_KEYS = [
   'raw_body',
 ] as const
 
-/** 审计动作码 → 中文（后端 action 字面量集合 §A.2.3；AD03 扩绑定族；AD09 扩 Owner 认领族——action 码为 BE17 v0.9 草案，INT01 终核）。 */
+/** 审计动作码 → 中文（后端 action 字面量集合 §A.2.3；AD03 扩绑定族；AD05 扩显示名族（BE08 §D 草案码，INT01 终核）；AD09 扩 Owner 认领族——action 码为 BE17 v0.9 草案，INT01 终核）。 */
 export const AUDIT_ACTION_LABELS: Record<string, string> = {
   integration_system_created: '创建接入系统',
   integration_key_issued: '签发接入密钥',
   integration_key_rotated: '轮换接入密钥',
   integration_key_revoked: '撤销接入密钥',
   integration_system_status_changed: '系统生命周期变更',
+  integration_system_display_name_changed: '变更系统显示名',
   integration_binding_requested: '绑定请求发起',
   integration_binding_confirmed: '绑定确认激活',
   integration_binding_disabled: '绑定停用',
