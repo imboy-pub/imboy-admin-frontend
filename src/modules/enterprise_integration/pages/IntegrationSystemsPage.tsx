@@ -39,6 +39,7 @@ import {
   type SystemSummary,
 } from '../api/pureFunctions'
 import { createSystem, listSystems, newIdempotencyKey } from '../api/public'
+import { OwnerClaimPanel } from '../components/OwnerClaimPanel'
 
 type ListState = {
   status: string
@@ -293,6 +294,10 @@ export function IntegrationSystemsPage() {
         </CardHeader>
         <CardContent>{body}</CardContent>
       </Card>
+
+      {/* AD09（策略 A，ADR-000-13 D-8）：待认领企业与 Owner 认领治理。
+          GI-24/25/26 + GI-27/28★ 草案端点，BE17 未接线时诚实失败。 */}
+      <OwnerClaimPanel />
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent className="max-w-lg">

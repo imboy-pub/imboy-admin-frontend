@@ -180,7 +180,7 @@ export const PAYLOAD_FORBIDDEN_KEYS = [
   'raw_body',
 ] as const
 
-/** 审计动作码 → 中文（后端 action 字面量集合 §A.2.3；AD03 扩绑定族）。 */
+/** 审计动作码 → 中文（后端 action 字面量集合 §A.2.3；AD03 扩绑定族；AD09 扩 Owner 认领族——action 码为 BE17 v0.9 草案，INT01 终核）。 */
 export const AUDIT_ACTION_LABELS: Record<string, string> = {
   integration_system_created: '创建接入系统',
   integration_key_issued: '签发接入密钥',
@@ -198,6 +198,9 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   integration_webhook_status_changed: '变更 Webhook 订阅状态',
   integration_webhook_config_deleted: '删除 Webhook 订阅',
   integration_webhook_replay_issued: '重放 Webhook 投递',
+  organization_owner_claimed: 'Owner 认领企业',
+  organization_owner_changed: 'Owner 变更',
+  organization_owner_transferred: 'Owner 转移',
 }
 
 export function auditActionLabel(action: string): string {

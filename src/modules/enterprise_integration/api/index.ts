@@ -1,3 +1,6 @@
+export * from './claimContracts'
+export * from './claimPublic'
+export * from './claimPureFunctions'
 export * from './contracts'
 export * from './guards'
 export * from './pureFunctions'
