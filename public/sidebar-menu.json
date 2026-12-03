@@ -37,6 +37,13 @@
       ]
     },
     {
+      "label": "企业管理",
+      "icon": "Building2",
+      "children": [
+        { "path": "/enterprise/integration-systems", "icon": "KeyRound", "label": "系统集成接入", "roles": [1, 2], "permission": "enterprise_business:read" }
+      ]
+    },
+    {
       "label": "系统配置",
       "icon": "Settings",
       "children": [
@@ -52,6 +59,8 @@
     "permissions": [
       { "key": "organizations:read", "name": "查看企业组织", "module": "企业组织", "path": "/organizations" },
       { "key": "organizations:write", "name": "管理企业组织", "module": "企业组织", "path": "/organizations" },
+      { "key": "enterprise_business:read", "name": "查看企业业务（系统集成接入）", "module": "系统集成", "path": "/enterprise/integration-systems" },
+      { "key": "enterprise_business:write", "name": "管理企业业务（系统集成接入写动作）", "module": "系统集成", "path": "/enterprise/integration-systems" },
       { "key": "dashboard:view", "name": "查看仪表盘", "module": "仪表盘", "path": "/dashboard" },
 
       { "key": "users:read", "name": "查看用户资料", "module": "用户管理", "path": "/users" },
@@ -118,6 +127,7 @@
         "permissions": [
           "dashboard:view",
           "users:read",
+          "enterprise_business:read", "enterprise_business:write",
           "groups:read", "groups:delete",
           "groups:vote:read", "groups:vote:close", "groups:notice:read", "groups:notice:delete", "groups:category:read", "groups:category:delete", "groups:tag:read", "groups:tag:delete", "groups:file:read", "groups:file:delete", "groups:album:read", "groups:album:delete", "groups:schedule:read", "groups:schedule:cancel", "groups:schedule:restore",
           "groups:task:read", "groups:task:review", "groups:task:close", "groups:task:delete", "groups:task:restore",
@@ -138,6 +148,7 @@
         "permissions": [
           "dashboard:view",
           "users:read",
+          "enterprise_business:read",
           "groups:read", "groups:delete",
           "groups:vote:read", "groups:vote:close", "groups:notice:read", "groups:notice:delete", "groups:category:read", "groups:category:delete", "groups:tag:read", "groups:tag:delete", "groups:file:read", "groups:file:delete", "groups:album:read", "groups:album:delete", "groups:schedule:read", "groups:schedule:cancel", "groups:schedule:restore",
           "groups:task:read", "groups:task:review", "groups:task:close", "groups:task:delete", "groups:task:restore",

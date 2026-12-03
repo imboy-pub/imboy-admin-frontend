@@ -410,6 +410,23 @@ export const zhCN = {
   'ent.integration.displayName.submitAction': '提交修改（CAS）',
   'ent.integration.displayName.cancelAction': '取消',
   'ent.integration.displayName.successNotice': '展示名修改已受理，新配置版本 {version}（审计：integration_system_display_name_changed）',
+  'ent.integration.displayName.casHint': 'expected_version: {version}（CAS 必填；过期提交 → 409 version_conflict）',
+
+  /* ---------- AD07 i18n 口径收口：新模块 UI 静态文案统一 t(key)（存量漂移挂账） ---------- */
+  'ent.integration.valueNone': '无',
+  'ent.integration.tsidPlaceholder': 'TSID，例如 1234567890123456789',
+  'ent.integration.detailPermDescription': '读取权限 {read}；写动作需 {write} 且需二次确认。',
+  'ent.integration.systemIdMissingShort': '（缺失）',
+  'ent.integration.missingSystemIdTitle': '缺少 system_id',
+  'ent.integration.missingSystemIdDescription': '详情页需要 URL 携带 system_id。',
+  'ent.integration.unnamedSystem': '(未命名系统)',
+  'ent.integration.unknownStatusHint': '当前状态不可识别（fail-closed），写迁移关闭。',
+  'ent.integration.lifecycleHint': '当前：{current}；允许迁移：{allowed}',
+  'ent.integration.terminalState': '（终态）',
+  'ent.integration.filterAll': '全部',
+  'ent.integration.invalidExpiresAt': '首把密钥有效期须为可解析的 RFC3339 时间（或留空）',
+  'ent.integration.valueUnknown': '(未知)',
+  'ent.integration.displayName.emptyShort': '（空）',
 } as const
 
 export type I18nKey = keyof typeof zhCN

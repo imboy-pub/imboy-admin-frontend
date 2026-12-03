@@ -122,12 +122,12 @@ export function AccessKeyPanel({ systemId, systemArchived }: AccessKeyPanelProps
     if (pending.kind === 'rotate') {
       return {
         title: t('ent.integration.rotateKeyConfirmTitle'),
-        description: t('ent.integration.rotateKeyConfirmDescription', { prefix: pending.key.prefix || '(未知)' }),
+        description: t('ent.integration.rotateKeyConfirmDescription', { prefix: pending.key.prefix || t('ent.integration.valueUnknown') }),
       }
     }
     return {
       title: t('ent.integration.revokeKeyConfirmTitle'),
-      description: t('ent.integration.revokeKeyConfirmDescription', { prefix: pending.key.prefix || '(未知)' }),
+      description: t('ent.integration.revokeKeyConfirmDescription', { prefix: pending.key.prefix || t('ent.integration.valueUnknown') }),
     }
   }, [pending])
 
@@ -171,7 +171,7 @@ export function AccessKeyPanel({ systemId, systemArchived }: AccessKeyPanelProps
                     {accessKeyExpiryLabel(expiry)}
                   </Badge>
                 </TableCell>
-                <TableCell className="font-mono text-xs">{row.expiresAt || '无'}</TableCell>
+                <TableCell className="font-mono text-xs">{row.expiresAt || t('ent.integration.valueNone')}</TableCell>
                 <TableCell className="font-mono text-xs">{lastUsedLabel(row.lastUsedAt)}</TableCell>
                 <TableCell className="font-mono text-xs">{row.createdAt || '-'}</TableCell>
                 <TableCell className="space-x-2 text-right">

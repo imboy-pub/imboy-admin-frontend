@@ -127,7 +127,7 @@ export function SystemDisplayNamePanel({ system }: { system: SystemDetail }) {
 
         <div className="space-y-1 text-xs" data-testid="system-display-name-current-block">
           <p className="font-mono">
-            {t('ent.integration.displayName.currentLabel')}: {system.displayName || '（空）'}
+            {t('ent.integration.displayName.currentLabel')}: {system.displayName || t('ent.integration.displayName.emptyShort')}
           </p>
           <p className="font-mono" data-testid="system-display-name-version">
             {t('ent.integration.displayName.versionLabel')}: {system.configurationVersion}
@@ -147,7 +147,7 @@ export function SystemDisplayNamePanel({ system }: { system: SystemDetail }) {
               />
             </label>
             <p className="text-xs text-muted-foreground font-mono">
-              expected_version: {system.configurationVersion}（CAS 必填；过期提交 → 409 version_conflict）
+              {t('ent.integration.displayName.casHint', { version: system.configurationVersion })}
             </p>
             <div className="flex gap-2">
               <Button

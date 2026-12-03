@@ -379,7 +379,7 @@ export function SystemBindingPanel({ systemId }: SystemBindingPanelProps) {
               value={confirmForm.organizationId}
               inputMode="numeric"
               onChange={(event) => setConfirmForm({ ...confirmForm, organizationId: event.target.value })}
-              placeholder="TSID，例如 1234567890123456789"
+              placeholder={t('ent.integration.tsidPlaceholder')}
               className="font-mono"
             />
           </div>
@@ -390,7 +390,7 @@ export function SystemBindingPanel({ systemId }: SystemBindingPanelProps) {
               value={confirmForm.ownerUserId}
               inputMode="numeric"
               onChange={(event) => setConfirmForm({ ...confirmForm, ownerUserId: event.target.value })}
-              placeholder="TSID，例如 1234567890123456789"
+              placeholder={t('ent.integration.tsidPlaceholder')}
               className="font-mono"
             />
           </div>

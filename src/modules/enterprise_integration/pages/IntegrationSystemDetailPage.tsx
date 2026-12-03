@@ -90,7 +90,7 @@ export function IntegrationSystemDetailPage() {
     <div className="space-y-4" data-page="integration-system-detail">
       <PageHeader
         title={t('ent.integration.detailTitle')}
-        description={`读取权限 ${READ_PERMISSION}；写动作需 ${WRITE_PERMISSION} 且需二次确认。`}
+        description={t('ent.integration.detailPermDescription', { read: READ_PERMISSION, write: WRITE_PERMISSION })}
       />
       <div className="flex flex-wrap items-center gap-3 text-sm">
         <Link
@@ -100,11 +100,14 @@ export function IntegrationSystemDetailPage() {
           <ArrowLeft className="mr-1 h-4 w-4" />
           {t('ent.integration.backToList')}
         </Link>
-        <span className="font-mono text-xs text-muted-foreground">system_id={systemId || '（缺失）'}</span>
+        <span className="font-mono text-xs text-muted-foreground">system_id={systemId || t('ent.integration.systemIdMissingShort')}</span>
       </div>
 
       {!scopeReady ? (
-        <EmptyState title="缺少 system_id" description="详情页需要 URL 携带 system_id。" />
+        <EmptyState
+          title={t('ent.integration.missingSystemIdTitle')}
+          description={t('ent.integration.missingSystemIdDescription')}
+        />
       ) : query.isLoading ? (
         <LoadingState message={t('ent.integration.listLoadError', { message: '...' })} />
       ) : failureKind !== null || detail === undefined ? (
@@ -118,7 +121,7 @@ export function IntegrationSystemDetailPage() {
         <>
           <Card>
             <CardHeader className="flex flex-row items-center justify-between space-y-0">
-              <CardTitle className="text-base">{detail.displayName || detail.name || '(未命名系统)'}</CardTitle>
+              <CardTitle className="text-base">{detail.displayName || detail.name || t('ent.integration.unnamedSystem')}</CardTitle>
               <Badge
                 variant={detail.status === 'active' ? 'secondary' : detail.status === 'unknown' ? 'destructive' : 'outline'}
                 data-testid="integration-system-detail-status"
@@ -160,8 +163,11 @@ export function IntegrationSystemDetailPage() {
               )}
               <p className="text-xs text-muted-foreground">
                 {detail.status === 'unknown'
-                  ? '当前状态不可识别（fail-closed），写迁移关闭。'
-                  : `当前：${systemStatusLabel(toSystemStatus(detail.status))}；允许迁移：${allowedTargets.map((s) => SYSTEM_STATUS_LABELS[s]).join(' / ') || '（终态）'}`}
+                  ? t('ent.integration.unknownStatusHint')
+                  : t('ent.integration.lifecycleHint', {
+                      current: systemStatusLabel(toSystemStatus(detail.status)),
+                      allowed: allowedTargets.map((s) => SYSTEM_STATUS_LABELS[s]).join(' / ') || t('ent.integration.terminalState'),
+                    })}
               </p>
             </CardContent>
           </Card>

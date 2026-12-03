@@ -29,6 +29,7 @@ import {
   isSensitiveKey,
   SYSTEM_SAFE_KEYS,
 } from './contracts'
+import { WEBHOOK_CONFIG_SAFE_KEYS } from './webhookContracts'
 
 // ---------------------------------------------------------------------------
 // 登记矩阵（后端 DDL 草案冻结快照：be01-be02-surgery.md B.1 :169-182 / B.2 :216-235）
@@ -91,6 +92,37 @@ const ADMIN_DERIVED_KEYS = [
 ] as const
 
 // ---------------------------------------------------------------------------
+// 第三矩阵（AD07 收口）：webhook 族（BE11 v0.9，system 腿新表
+// enterprise_webhook_config——be11-contract-draft.md §A/A.2 + ADR-08；
+// A0 冻结批注：BE11 自带单迁移，迁移落库后文本绑定自动激活）。
+// ---------------------------------------------------------------------------
+
+/**
+ * enterprise_webhook_config 出站列（BE11 §A.2 载体侧草案：双可空 FK + CHECK 恰一
+ * + GENERATED source_kind，唯一键 (source_kind, source_id, organization_id)）。
+ * `signing_secret_enc` 是后端 AEAD 密文列——**登记在出站列用于反向钉死
+ * 「Admin 白名单绝不含它」**（ACC-8.6.4 签名密钥独立生成，治理面零接触）。
+ */
+const BACKEND_WEBHOOK_CONFIG_COLUMNS = [
+  'id',
+  'integration_system_id',
+  'organization_id',
+  'source_kind',
+  'url',
+  'events',
+  'status',
+  'endpoint_generation',
+  'last_rotated_at',
+  'signing_secret_enc',
+  'created_at',
+  'updated_at',
+  'configuration_version',
+] as const
+
+/** Admin webhook 派生投影键（GI-18 `system{id,name,display_name}` 包裹展开）。 */
+const ADMIN_WEBHOOK_DERIVED_KEYS = ['system'] as const
+
+// ---------------------------------------------------------------------------
 // 后端真源定位（BE01 迁移落库前 skip；落库后自动激活）
 // ---------------------------------------------------------------------------
 
@@ -115,9 +147,11 @@ function findBackendMigrationFile(tableName: string): string | null {
 
 const systemMigrationFile = findBackendMigrationFile('enterprise_integration_system')
 const bindingMigrationFile = findBackendMigrationFile('enterprise_integration_org_binding')
+const webhookMigrationFile = findBackendMigrationFile('enterprise_webhook_config')
 const backendMigrationRequired = process.env.IMBOY_CROSS_REPO_REQUIRED === '1'
 const skipBackendSql = systemMigrationFile === null && !backendMigrationRequired
 const skipBindingSql = bindingMigrationFile === null && !backendMigrationRequired
+const skipWebhookSql = webhookMigrationFile === null && !backendMigrationRequired
 
 if (skipBackendSql) {
   console.warn(
@@ -176,6 +210,19 @@ describe('ENT-INT-X 集成治理域字段一致性（两侧静态契约比对 + 
     }
   })
 
+  it('Admin WEBHOOK_CONFIG_SAFE_KEYS ⊆ 后端 webhook_config 出站列 ∪ 派生键（AD07 第三矩阵）', () => {
+    const backendColumns = new Set<string>([...BACKEND_WEBHOOK_CONFIG_COLUMNS, ...ADMIN_WEBHOOK_DERIVED_KEYS])
+    const dangling = WEBHOOK_CONFIG_SAFE_KEYS.filter((key) => !backendColumns.has(key))
+    expect(dangling, `WEBHOOK_CONFIG_SAFE_KEYS 悬空键：${dangling.join(', ')}`).toEqual([])
+  })
+
+  it('webhook 签名密钥列绝不出现在 Admin 白名单（ACC-8.6.4：签名密钥独立生成，治理面零接触）', () => {
+    expect(WEBHOOK_CONFIG_SAFE_KEYS).not.toContain('signing_secret_enc')
+    for (const key of ['secret', 'whsec', 'signing_secret']) {
+      expect((WEBHOOK_CONFIG_SAFE_KEYS as readonly string[]).includes(key)).toBe(false)
+    }
+  })
+
   describe.skipIf(skipBackendSql)('后端真源文本绑定（BE01 迁移落库后自动激活）', () => {
     it('BE01 迁移文件存在（严格模式缺源失败 / required source must exist）', () => {
       expect(systemMigrationFile, `Required BE01 migration missing under ${BACKEND_REPO_DIR}`).not.toBeNull()
@@ -207,6 +254,16 @@ describe('ENT-INT-X 集成治理域字段一致性（两侧静态契约比对 + 
           (key) => !new RegExp(`(^|[^a-z_])${key}([^a-z_]|$)`).test(sqlText),
         )
         expect(missing, `binding 列漂移：${missing.join(', ')}`).toEqual([])
+      })
+    })
+
+    describe.skipIf(skipWebhookSql)('webhook 表真源文本绑定（BE11 迁移落库后自动激活；AD07 第三矩阵）', () => {
+      it('登记的 webhook_config 出站列全部出现在 BE11 迁移 SQL 文本中', () => {
+        const sqlText = readFileSync(webhookMigrationFile!, 'utf8')
+        const missing = BACKEND_WEBHOOK_CONFIG_COLUMNS.filter(
+          (key) => !new RegExp(`(^|[^a-z_])${key}([^a-z_]|$)`).test(sqlText),
+        )
+        expect(missing, `webhook_config 列漂移：${missing.join(', ')}`).toEqual([])
       })
     })
   })

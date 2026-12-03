@@ -14,6 +14,7 @@ import { describe, expect, it } from 'bun:test'
 import {
   ACCESS_KEY_SAFE_KEYS,
   ACCESS_KEY_STATUSES,
+  AUDIT_ACTION_LABELS,
   BINDING_AUDIT_DIFF_FIELDS,
   BINDING_SAFE_KEYS,
   BINDING_STATES,
@@ -211,5 +212,34 @@ describe('enterprise_integration 冻结合同 v0.9 / contracts', () => {
 
   it('绑定族审计 diff 白名单恰为三字段（enabled/authorization_expires_at/binding_state）', () => {
     expect(BINDING_AUDIT_DIFF_FIELDS).toEqual(['enabled', 'authorization_expires_at', 'binding_state'])
+  })
+
+  it('审计动作词表全量冻结：恰 20 码（AD07 收口——AD02/03 基础+绑定族、AD04 webhook 五码、AD05 display_name、AD09 Owner 三码）', () => {
+    expect(Object.keys(AUDIT_ACTION_LABELS).sort()).toEqual([
+      'integration_binding_confirmed',
+      'integration_binding_disabled',
+      'integration_binding_enabled',
+      'integration_binding_expired_set',
+      'integration_binding_requested',
+      'integration_binding_revoked',
+      'integration_key_issued',
+      'integration_key_revoked',
+      'integration_key_rotated',
+      'integration_system_created',
+      'integration_system_display_name_changed',
+      'integration_system_status_changed',
+      'integration_webhook_config_created',
+      'integration_webhook_config_deleted',
+      'integration_webhook_key_rotated',
+      'integration_webhook_replay_issued',
+      'integration_webhook_status_changed',
+      'organization_owner_changed',
+      'organization_owner_claimed',
+      'organization_owner_transferred',
+    ])
+    // 词表值零空串（auditActionLabel 未知码原样展示，冻结码必须可译）
+    for (const [action, label] of Object.entries(AUDIT_ACTION_LABELS)) {
+      expect(label.length, `审计动作 ${action} 的 label 为空`).toBeGreaterThan(0)
+    }
   })
 })

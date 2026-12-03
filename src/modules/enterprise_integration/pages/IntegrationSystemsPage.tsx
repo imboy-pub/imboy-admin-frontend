@@ -148,7 +148,7 @@ export function IntegrationSystemsPage() {
     }
     const expiresAt = createForm.expiresAt.trim()
     if (expiresAt.length > 0 && Number.isNaN(Date.parse(expiresAt))) {
-      setCreateError('首把密钥有效期须为可解析的 RFC3339 时间（或留空）')
+      setCreateError(t('ent.integration.invalidExpiresAt'))
       return
     }
     createMutation.mutate()
@@ -260,7 +260,7 @@ export function IntegrationSystemsPage() {
           <div className="space-y-1.5">
             <Label htmlFor="ei-status">{t('ent.integration.statusFilterLabel')}</Label>
             <Select id="ei-status" value={state.status} onChange={(event) => updateScope({ status: event.target.value })}>
-              <option value="">全部</option>
+              <option value="">{t('ent.integration.filterAll')}</option>
               {SYSTEM_STATUSES.map((status) => (
                 <option key={status} value={status}>
                   {SYSTEM_STATUS_LABELS[status]}（{status}）
