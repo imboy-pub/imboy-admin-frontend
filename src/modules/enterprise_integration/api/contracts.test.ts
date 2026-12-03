@@ -1,10 +1,11 @@
 /**
  * Admin 第三方系统集成治理 — 冻结合同测试（v0.9 provisional）。
  *
- *  1. GI-01..GI-08 的 path 逐字字符串（be01-contract-draft.md §A.0，防漂移）；
+ *  1. GI-01..GI-08（AD02）与 GI-09..GI-13+GI-14★（AD03）的 path 逐字字符串
+ *     （be01-contract-draft.md §A.0，防漂移）；
  *  2. 权限码沿用 enterprise_business:read|write（不新增权限码）；
  *  3. 治理面前缀结构上不是内部凭证域前缀；
- *  4. 禁键清单覆盖 secret / digest / payload 家族；ACCESS_KEY_SAFE_KEYS 逐字对齐；
+ *  4. 禁键清单覆盖 secret / digest / payload 家族；SAFE_KEYS 逐字对齐；
  *  5. 分页边界夹紧（1..100，缺省 10）；
  *  6. INTEGRATION_BACKEND_WIRED=false（BE01 未实现，诚实失败）。
  */
@@ -13,6 +14,10 @@ import { describe, expect, it } from 'bun:test'
 import {
   ACCESS_KEY_SAFE_KEYS,
   ACCESS_KEY_STATUSES,
+  BINDING_AUDIT_DIFF_FIELDS,
+  BINDING_SAFE_KEYS,
+  BINDING_STATES,
+  BINDING_STATE_LABELS,
   DEFAULT_PAGE_SIZE,
   ENDPOINTS,
   INTEGRATION_BACKEND_WIRED,
@@ -20,17 +25,19 @@ import {
   PAYLOAD_FORBIDDEN_KEYS,
   READ_PERMISSION,
   SECRET_FORBIDDEN_KEYS,
-  SENSITIVE_KEY_PATTERN,
+  isSensitiveKey,
   SYSTEM_SAFE_KEYS,
   SYSTEM_STATUSES,
   SYSTEM_STATUS_TRANSITIONS,
   WRITE_PERMISSION,
   clampPage,
   clampPageSize,
+  validateExternalOrganizationId,
 } from './contracts'
 
 const SYS = '4234567890123456789'
 const KEY = '5234567890123456789'
+const EXT_ORG = 'ext-oa-0001'
 
 describe('enterprise_integration 冻结合同 v0.9 / contracts', () => {
   it('权限码恰为沿用 enterprise_business 两个码（不新增权限码，E-11）', () => {
@@ -122,7 +129,7 @@ describe('enterprise_integration 冻结合同 v0.9 / contracts', () => {
       expect(PAYLOAD_FORBIDDEN_KEYS).toContain(key as (typeof PAYLOAD_FORBIDDEN_KEYS)[number])
     }
     expect(SECRET_FORBIDDEN_KEYS).not.toContain('secret_once' as (typeof SECRET_FORBIDDEN_KEYS)[number])
-    expect(SENSITIVE_KEY_PATTERN.test('secret_once')).toBe(true)
+    expect(isSensitiveKey('secret_once')).toBe(true)
   })
 
   it('分页夹紧：缺省 10，越界夹到 [1,100]，page 最小 1', () => {
@@ -135,5 +142,74 @@ describe('enterprise_integration 冻结合同 v0.9 / contracts', () => {
     expect(clampPage(0)).toBe(1)
     expect(clampPage(-1)).toBe(1)
     expect(clampPage(3)).toBe(3)
+  })
+
+  it('GI-09..GI-13 路径逐字冻结（v0.9 §A.0 绑定族；external_organization_id URL 编码）', () => {
+    expect(ENDPOINTS.bindings({ systemId: SYS })).toBe(`/enterprise/integration/bindings?system_id=${SYS}`)
+    expect(ENDPOINTS.bindings({ organizationId: SYS, state: 'pending', page: 1, size: 10 })).toBe(
+      `/enterprise/integration/bindings?organization_id=${SYS}&state=pending&page=1&size=10`
+    )
+    expect(ENDPOINTS.bindings()).toBe('/enterprise/integration/bindings')
+    // GI-14★ delta 候选（v0.9 §A 无本端点；INT01 拍板）
+    expect(ENDPOINTS.createBinding()).toBe('/enterprise/integration/bindings')
+    expect(ENDPOINTS.confirmBinding(SYS, EXT_ORG)).toBe(
+      `/enterprise/integration/bindings/${SYS}/${EXT_ORG}/confirm`
+    )
+    expect(ENDPOINTS.bindingEnable(SYS, 'ext oa 01')).toBe(
+      `/enterprise/integration/bindings/${SYS}/ext%20oa%2001/enable`
+    )
+    expect(ENDPOINTS.bindingExpires(SYS, EXT_ORG)).toBe(
+      `/enterprise/integration/bindings/${SYS}/${EXT_ORG}/expires`
+    )
+    expect(ENDPOINTS.unbindBinding(SYS, EXT_ORG)).toBe(`/enterprise/integration/bindings/${SYS}/${EXT_ORG}`)
+  })
+
+  it('绑定端点同样不落内部凭证域前缀；缺 external_organization_id 抛错', () => {
+    const all = [
+      ENDPOINTS.bindings({ systemId: SYS }),
+      ENDPOINTS.createBinding(),
+      ENDPOINTS.confirmBinding(SYS, EXT_ORG),
+      ENDPOINTS.bindingEnable(SYS, EXT_ORG),
+      ENDPOINTS.bindingExpires(SYS, EXT_ORG),
+      ENDPOINTS.unbindBinding(SYS, EXT_ORG),
+    ]
+    for (const path of all) {
+      expect(path.startsWith('/enterprise/integration/bindings')).toBe(true)
+      expect(path).not.toContain('/api/internal')
+      expect(path).not.toContain('/api/v1')
+    }
+    expect(() => ENDPOINTS.confirmBinding(SYS, '')).toThrow()
+    expect(() => ENDPOINTS.bindingEnable(SYS, '   ')).toThrow()
+    expect(() => ENDPOINTS.unbindBinding('', EXT_ORG)).toThrow()
+  })
+
+  it('external_organization_id 形态校验（非空、≤256 字节）', () => {
+    expect(validateExternalOrganizationId('ext-oa-0001')).toBeNull()
+    expect(validateExternalOrganizationId('')).not.toBeNull()
+    expect(validateExternalOrganizationId('  ')).not.toBeNull()
+    // 字节口径：'长' 为 3 字节 UTF-8；86 字 = 258 字节 > 256 → 违规；256 个 ASCII = 256 字节 → 合法
+    expect(validateExternalOrganizationId('长'.repeat(86))).not.toBeNull()
+    expect(validateExternalOrganizationId('a'.repeat(256))).toBeNull()
+    expect(validateExternalOrganizationId('a'.repeat(257))).not.toBeNull()
+  })
+
+  it('绑定状态机四态 + 标签；BINDING_SAFE_KEYS 无敏感键', () => {
+    expect(BINDING_STATES).toEqual(['pending', 'confirmed', 'disabled', 'revoked'])
+    expect(BINDING_STATE_LABELS.pending).toBe('待确认')
+    expect(BINDING_STATE_LABELS.revoked).toBe('已解绑')
+    const forbiddenRoots = ['secret', 'payload', 'body', 'cipher', 'digest', 'token', 'hmac']
+    for (const key of BINDING_SAFE_KEYS) {
+      const lowered = key.toLowerCase()
+      for (const root of forbiddenRoots) {
+        expect(lowered.includes(root)).toBe(false)
+      }
+    }
+    // GI-09 列表必含 CAS 版本键（无 expected_version 键入读面白名单——它只进请求体）
+    expect(BINDING_SAFE_KEYS).toContain('configuration_version')
+    expect(BINDING_SAFE_KEYS).not.toContain('expected_version')
+  })
+
+  it('绑定族审计 diff 白名单恰为三字段（enabled/authorization_expires_at/binding_state）', () => {
+    expect(BINDING_AUDIT_DIFF_FIELDS).toEqual(['enabled', 'authorization_expires_at', 'binding_state'])
   })
 })

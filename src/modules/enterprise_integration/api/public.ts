@@ -26,13 +26,16 @@ import {
 } from './contracts'
 import { assertNoPayloadFields, assertNoSecretFields, collectStringValues } from './guards'
 import {
+  assertBindingActionAllowed,
   assertSystemStatusTransition,
   assertWriteAllowed,
   toAccessKeyMetaList,
+  toBindingPage,
   toIssuedKeyOnce,
   toSystemDetailFromPayload,
   toSystemPage,
   type AccessKeyMeta,
+  type BindingPage,
   type SystemDetail,
   type SystemPage,
 } from './pureFunctions'
@@ -264,4 +267,179 @@ export async function revokeKey(
   )
   const payload = requireApiPayload(response.data, 'DELETE admin integration key')
   guardRead(payload, 'DELETE admin integration key')
+}
+
+// ---------------------------------------------------------------------------
+// 绑定族（AD03，GI-09..GI-13 + GI-14 delta 候选）
+// ---------------------------------------------------------------------------
+
+function requireBindingScope(systemId: EntityId, externalOrganizationId: string): { systemId: EntityId; externalOrganizationId: string } {
+  const id = requireSystemId(systemId)
+  const ext = typeof externalOrganizationId === 'string' ? externalOrganizationId.trim() : ''
+  if (ext.length === 0) throw new Error('缺少必填 ID：external_organization_id')
+  return { systemId: id, externalOrganizationId: ext }
+}
+
+/**
+ * GI-09 绑定列表。system_id / organization_id **二选一必填**（防全表扫）；
+ * 两者皆空即抛错（不发半截请求）。
+ */
+export async function listBindings(
+  params: { systemId?: EntityId; organizationId?: EntityId; state?: string; page?: number; size?: number } = {}
+): Promise<BindingPage> {
+  const systemId = typeof params.systemId === 'string' ? params.systemId.trim() : ''
+  const organizationId = typeof params.organizationId === 'string' ? params.organizationId.trim() : ''
+  if (systemId.length === 0 && organizationId.length === 0) {
+    throw new Error('缺少必填查询条件：system_id / organization_id 二选一')
+  }
+  const size = clampPageSize(params.size ?? DEFAULT_PAGE_SIZE)
+  const response = await client.get<ApiResponse<unknown>>(
+    ENDPOINTS.bindings({
+      systemId: systemId.length > 0 ? systemId : undefined,
+      organizationId: organizationId.length > 0 ? organizationId : undefined,
+      state: params.state,
+      page: clampPage(params.page ?? 1),
+      size,
+    })
+  )
+  const payload = requireApiPayload(response.data, 'GET admin integration bindings')
+  guardRead(payload, 'GET admin integration bindings')
+  return toBindingPage(payload, size)
+}
+
+export type CreateBindingInput = {
+  systemId: EntityId
+  externalOrganizationId: string
+  /** 目标平台组织（可选；GI-14 delta 候选参数，INT01 拍板） */
+  organizationId?: EntityId
+}
+
+/**
+ * GI-14★（delta 候选）：Admin 侧发起绑定。
+ *
+ * ⚠️ v0.9 合同 §A **无本端点**——绑定行的正规发起通道是第三方系统持 ibs_ 密钥
+ * 经内部 INT-51（pending 行落库）；Admin 面只承载确认（GI-10）。
+ * 本函数按 RUN 卡 AD03「发起绑定入口」要求先行落地，后端未实现时
+ * 404/501 → aggregationUnavailable 诚实失败，不伪造数据。
+ */
+export async function createBinding(
+  input: CreateBindingInput,
+  options: MutateOptions
+): Promise<void> {
+  assertWriteAllowed(options.permissions, 'create_integration_binding')
+  const scope = requireBindingScope(input.systemId, input.externalOrganizationId)
+  const body: Record<string, unknown> = { external_organization_id: scope.externalOrganizationId }
+  const organizationId = typeof input.organizationId === 'string' ? input.organizationId.trim() : ''
+  if (organizationId.length > 0) body.organization_id = organizationId
+  const response = await client.post<ApiResponse<unknown>>(
+    ENDPOINTS.createBinding(),
+    body,
+    { headers: writeHeaders(options) }
+  )
+  const payload = requireApiPayload(response.data, 'POST admin create integration binding')
+  guardRead(payload, 'POST admin create integration binding')
+}
+
+export type ConfirmBindingInput = {
+  /** 目标平台组织 TSID（确认时原子落库） */
+  organizationId: EntityId
+  /** 可信 Owner/管理员 user TSID（ADR-03：确认仅发生在 adm 会话鉴权下） */
+  ownerUserId: EntityId
+  expectedVersion: number
+}
+
+/** GI-10 Owner/管理员确认激活（pending → confirmed；CAS 必填）。 */
+export async function confirmBinding(
+  systemId: EntityId,
+  externalOrganizationId: string,
+  input: ConfirmBindingInput,
+  options: MutateOptions
+): Promise<void> {
+  assertWriteAllowed(options.permissions, 'confirm_integration_binding')
+  const scope = requireBindingScope(systemId, externalOrganizationId)
+  // ADR-03 影响条款：confirmed_owner_user_id 任何内部 HMAC 端点不得暴露或触发；
+  // 该字段只进 adm 聚合端点（本函数），不进任何读面展示（读面由 guardRead 熔断兜底）。
+  const organizationId = typeof input.organizationId === 'string' ? input.organizationId.trim() : ''
+  const ownerUserId = typeof input.ownerUserId === 'string' ? input.ownerUserId.trim() : ''
+  if (!/^[1-9][0-9]{0,18}$/.test(organizationId)) throw new Error('organization_id 须为纯数字 TSID')
+  if (!/^[1-9][0-9]{0,18}$/.test(ownerUserId)) throw new Error('owner_user_id 须为纯数字 TSID')
+  const response = await client.post<ApiResponse<unknown>>(
+    ENDPOINTS.confirmBinding(scope.systemId, scope.externalOrganizationId),
+    {
+      organization_id: organizationId,
+      owner_user_id: ownerUserId,
+      expected_version: input.expectedVersion,
+    },
+    { headers: writeHeaders(options) }
+  )
+  const payload = requireApiPayload(response.data, 'POST admin confirm integration binding')
+  guardRead(payload, 'POST admin confirm integration binding')
+}
+
+/** GI-11 绑定启停（CAS 必填；pending 行禁用非法 → 前端先行 fail-closed）。 */
+export async function setBindingEnabled(
+  systemId: EntityId,
+  externalOrganizationId: string,
+  binding: { bindingState: 'pending' | 'confirmed' | 'disabled' | 'revoked' | 'unknown' },
+  input: { enabled: boolean; expectedVersion: number },
+  options: MutateOptions
+): Promise<void> {
+  assertWriteAllowed(options.permissions, 'set_integration_binding_enabled')
+  assertBindingActionAllowed(binding, input.enabled ? 'enable' : 'disable')
+  const scope = requireBindingScope(systemId, externalOrganizationId)
+  const response = await client.post<ApiResponse<unknown>>(
+    ENDPOINTS.bindingEnable(scope.systemId, scope.externalOrganizationId),
+    { enabled: input.enabled, expected_version: input.expectedVersion },
+    { headers: writeHeaders(options) }
+  )
+  const payload = requireApiPayload(response.data, 'POST admin integration binding enable')
+  guardRead(payload, 'POST admin integration binding enable')
+}
+
+/** GI-12 授权有效期设置（CAS 必填；null=取消期限）。 */
+export async function setBindingExpires(
+  systemId: EntityId,
+  externalOrganizationId: string,
+  binding: { bindingState: 'pending' | 'confirmed' | 'disabled' | 'revoked' | 'unknown' },
+  input: { authorizationExpiresAt: string | null; expectedVersion: number },
+  options: MutateOptions
+): Promise<void> {
+  assertWriteAllowed(options.permissions, 'set_integration_binding_expires')
+  assertBindingActionAllowed(binding, 'expires')
+  const scope = requireBindingScope(systemId, externalOrganizationId)
+  const expiresAt = input.authorizationExpiresAt
+  if (expiresAt !== null && expiresAt !== '' && Number.isNaN(Date.parse(expiresAt))) {
+    throw new Error('authorization_expires_at 须为可解析的 RFC3339 时间（或 null）')
+  }
+  const response = await client.post<ApiResponse<unknown>>(
+    ENDPOINTS.bindingExpires(scope.systemId, scope.externalOrganizationId),
+    {
+      authorization_expires_at: expiresAt === '' ? null : expiresAt,
+      expected_version: input.expectedVersion,
+    },
+    { headers: writeHeaders(options) }
+  )
+  const payload = requireApiPayload(response.data, 'POST admin integration binding expires')
+  guardRead(payload, 'POST admin integration binding expires')
+}
+
+/**
+ * GI-13 解绑（软解绑=revoked+enabled=false；对 pending 行即「拒绝」）。
+ * 不物理删行（保审计连续性）；投影数据/消息 origin 行零改写。
+ */
+export async function unbindBinding(
+  systemId: EntityId,
+  externalOrganizationId: string,
+  binding: { bindingState: 'pending' | 'confirmed' | 'disabled' | 'revoked' | 'unknown' },
+  options: MutateOptions
+): Promise<void> {
+  assertWriteAllowed(options.permissions, 'unbind_integration_binding')
+  assertBindingActionAllowed(binding, 'unbind')
+  const scope = requireBindingScope(systemId, externalOrganizationId)
+  const response = await client.delete<ApiResponse<unknown>>(
+    ENDPOINTS.unbindBinding(scope.systemId, scope.externalOrganizationId),
+    { headers: writeHeaders(options) }
+  )
+  const payload = requireApiPayload(response.data, 'DELETE admin integration binding')
+  guardRead(payload, 'DELETE admin integration binding')
 }

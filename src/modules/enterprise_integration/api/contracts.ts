@@ -95,9 +95,61 @@ export const SYSTEM_SAFE_KEYS = [
   'updated_at',
 ] as const
 
+/**
+ * 绑定状态机（合同 §A.1 GI-03：binding_state ∈ pending|confirmed|disabled|revoked）。
+ * pending→confirmed（GI-10 确认激活）→disabled（GI-11 停用）→active 复用 confirmed；
+ * revoked（GI-13 软解绑）为终态（重绑语义 = 开放问题 E-13，INT01 拍板）。
+ */
+export const BINDING_STATES = ['pending', 'confirmed', 'disabled', 'revoked'] as const
+export type BindingState = (typeof BINDING_STATES)[number]
+
+export const BINDING_STATE_LABELS: Record<BindingState, string> = {
+  pending: '待确认',
+  confirmed: '已确认（启用中）',
+  disabled: '已停用',
+  revoked: '已解绑',
+}
+
+/** 绑定行读面投影白名单（合同 §A.1 GI-09 列表 / GI-03 详情 bindings[]）。 */
+export const BINDING_SAFE_KEYS = [
+  'system_id',
+  'external_organization_id',
+  'organization_id',
+  'org_display_name',
+  'binding_state',
+  'enabled',
+  'confirmed_owner_user_id',
+  'confirmed_at',
+  'authorization_expires_at',
+  'requested_at',
+  'configuration_version',
+] as const
+
+/**
+ * 绑定族审计 diff 允许字段（合同 §D-10：绑定族字段扩展进 diff 表）。
+ * 与 App 域 AUDIT_DIFF_FIELDS（status/expires_at/credential_status/credential_prefix）分域自持。
+ */
+export const BINDING_AUDIT_DIFF_FIELDS = [
+  'enabled',
+  'authorization_expires_at',
+  'binding_state',
+] as const
+
 /** 危险的“敏感键”熔断正则（与 enterprise_apps 同口径，本模块自持一份）。 */
 export const SENSITIVE_KEY_PATTERN =
   /(secret|cipher|hmac|digest|password|passwd|authorization|cookie|api_key|private_key|signing_key)/i
+
+/**
+ * 合同白名单内的合法例外键：`authorization_expires_at` 是 GI-12 授权有效期
+ * 元数据（非凭据头），命中正则词根 authorization 属同形误报；显式豁免并登记。
+ */
+export const SENSITIVE_PATTERN_EXEMPT_KEYS = ['authorization_expires_at'] as const
+
+/** 熔断正则的单一判定口（含显式豁免表）；投影与测试统一走本函数。 */
+export function isSensitiveKey(key: string): boolean {
+  if ((SENSITIVE_PATTERN_EXEMPT_KEYS as readonly string[]).includes(key)) return false
+  return SENSITIVE_KEY_PATTERN.test(key)
+}
 
 /**
  * 响应体里**绝不允许**出现的键（出现即视为后端契约违约，前端熔断并报错）。
@@ -128,13 +180,19 @@ export const PAYLOAD_FORBIDDEN_KEYS = [
   'raw_body',
 ] as const
 
-/** 审计动作码 → 中文（后端 action 字面量集合 §A.2.3，Admin 只展示；AD03 扩绑定族）。 */
+/** 审计动作码 → 中文（后端 action 字面量集合 §A.2.3；AD03 扩绑定族）。 */
 export const AUDIT_ACTION_LABELS: Record<string, string> = {
   integration_system_created: '创建接入系统',
   integration_key_issued: '签发接入密钥',
   integration_key_rotated: '轮换接入密钥',
   integration_key_revoked: '撤销接入密钥',
   integration_system_status_changed: '系统生命周期变更',
+  integration_binding_requested: '绑定请求发起',
+  integration_binding_confirmed: '绑定确认激活',
+  integration_binding_disabled: '绑定停用',
+  integration_binding_enabled: '绑定启用',
+  integration_binding_expired_set: '绑定有效期设置',
+  integration_binding_revoked: '绑定解绑',
 }
 
 export function auditActionLabel(action: string): string {
@@ -184,8 +242,31 @@ function keyPath(systemId: EntityId, keyId?: EntityId): string {
 }
 
 /**
- * 冻结合同表 v0.9：GI-01..GI-08（系统与接入密钥；be01-contract-draft.md §A.0）。
- * 单测逐条断言字符串，防止路径漂移。GI-09..GI-13（绑定族）由 AD03 追加。
+ * 绑定行定位段（合同 §A.0：PK(system, external_org)）。
+ * external_organization_id 是**来源侧外部企业 ID**（第三方系统的自有 ID，
+ * 有效 UTF-8 ≤256 字节），不是平台 TSID——URL 编码后拼入路径。
+ */
+export const EXTERNAL_ORGANIZATION_ID_MAX_BYTES = 256
+
+export function validateExternalOrganizationId(value: string): string | null {
+  const text = typeof value === 'string' ? value.trim() : ''
+  if (text.length === 0) return '请填写 external_organization_id'
+  if (new TextEncoder().encode(text).length > EXTERNAL_ORGANIZATION_ID_MAX_BYTES) {
+    return `external_organization_id 最长 ${EXTERNAL_ORGANIZATION_ID_MAX_BYTES} 字节`
+  }
+  return null
+}
+
+function bindingItemPath(systemId: EntityId, externalOrganizationId: string): string {
+  const sys = requirePathId(systemId, 'system_id')
+  const ext = validateExternalOrganizationId(externalOrganizationId)
+  if (ext !== null) throw new Error(ext)
+  return `${ENTERPRISE_INTEGRATION_BASE}/bindings/${sys}/${encodeURIComponent(externalOrganizationId.trim())}`
+}
+
+/**
+ * 冻结合同表 v0.9：GI-01..GI-08（系统与接入密钥）+ GI-09..GI-13（绑定族，AD03）
+ * （be01-contract-draft.md §A.0）。单测逐条断言字符串，防止路径漂移。
  */
 export const ENDPOINTS = {
   /** GI-01 系统列表 */
@@ -206,6 +287,32 @@ export const ENDPOINTS = {
   rotateKey: (systemId: EntityId, keyId: EntityId) => `${keyPath(systemId, keyId)}/rotate`,
   /** GI-08 撤销密钥 */
   revokeKey: (systemId: EntityId, keyId: EntityId) => keyPath(systemId, keyId),
+
+  /** GI-09 绑定列表（system_id / organization_id 二选一必填，防全表扫） */
+  bindings: (params: { systemId?: EntityId; organizationId?: EntityId; state?: string; page?: number; size?: number } = {}) =>
+    `${ENTERPRISE_INTEGRATION_BASE}/bindings${query({
+      system_id: params.systemId,
+      organization_id: params.organizationId,
+      state: params.state,
+      page: params.page,
+      size: params.size,
+    })}`,
+  /** GI-14★（delta 候选，INT01 拍板）：Admin 侧发起绑定。v0.9 合同 §A 无本端点
+   * （绑定行由第三方系统经内部 INT-51 发起）；按 RUN 卡 AD03 要求先行落 UI 入口，
+   * 后端未实现时诚实失败（aggregationUnavailable），不伪造数据。 */
+  createBinding: () => `${ENTERPRISE_INTEGRATION_BASE}/bindings`,
+  /** GI-10 Owner/管理员确认激活（ADR-03：确认仅发生在 adm 会话鉴权下；CAS 必填） */
+  confirmBinding: (systemId: EntityId, externalOrganizationId: string) =>
+    `${bindingItemPath(systemId, externalOrganizationId)}/confirm`,
+  /** GI-11 绑定启停（CAS 必填；pending 行禁用非法） */
+  bindingEnable: (systemId: EntityId, externalOrganizationId: string) =>
+    `${bindingItemPath(systemId, externalOrganizationId)}/enable`,
+  /** GI-12 授权有效期设置（CAS 必填；null=取消期限） */
+  bindingExpires: (systemId: EntityId, externalOrganizationId: string) =>
+    `${bindingItemPath(systemId, externalOrganizationId)}/expires`,
+  /** GI-13 解绑（软解绑=revoked+enabled=false；对 pending 行即「拒绝」） */
+  unbindBinding: (systemId: EntityId, externalOrganizationId: string) =>
+    bindingItemPath(systemId, externalOrganizationId),
 } as const
 
 /** 分页边界（合同 §0：page 默认 1 / size 默认 10、上限 100）。 */

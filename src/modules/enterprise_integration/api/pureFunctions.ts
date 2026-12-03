@@ -18,9 +18,11 @@ import {
   ACCESS_KEY_SAFE_KEYS,
   ACCESS_KEY_STATUSES,
   AUDIT_ACTION_LABELS,
+  BINDING_SAFE_KEYS,
+  BINDING_STATES,
+  BINDING_STATE_LABELS,
   INTEGRATION_BACKEND_WIRED,
   READ_PERMISSION,
-  SENSITIVE_KEY_PATTERN,
   SYSTEM_NAME_MAX_LENGTH,
   SYSTEM_NAME_PATTERN,
   SYSTEM_SAFE_KEYS,
@@ -29,7 +31,9 @@ import {
   SYSTEM_STATUS_TRANSITIONS,
   SYSTEM_DISPLAY_NAME_MAX_LENGTH,
   WRITE_PERMISSION,
+  isSensitiveKey,
   type AccessKeyStatus,
+  type BindingState,
   type SystemStatus,
 } from './contracts'
 
@@ -68,11 +72,11 @@ function toInt(value: unknown, fallback = 0): number {
   return toIntOrNull(value) ?? fallback
 }
 
-/** 白名单投影：只保留 allowKeys（且不含敏感键）。 */
+/** 白名单投影：只保留 allowKeys（且不含敏感键；isSensitiveKey 含豁免表）。 */
 function pickAllowed(raw: Record<string, unknown>, allowKeys: readonly string[]): Record<string, unknown> {
   const out: Record<string, unknown> = {}
   for (const key of allowKeys) {
-    if (SENSITIVE_KEY_PATTERN.test(key)) continue
+    if (isSensitiveKey(key)) continue
     if (key in raw) out[key] = raw[key]
   }
   return out
@@ -267,6 +271,141 @@ export function accessKeyExpiryLabel(state: ReturnType<typeof accessKeyExpirySta
 export function lastUsedLabel(value: string | null): string {
   const text = value ?? ''
   return text.length > 0 ? text : '从未使用'
+}
+
+// ---------------------------------------------------------------------------
+// 1.b 绑定投影（AD03，合同 §A.1 GI-09 / GI-03 bindings[]）
+// ---------------------------------------------------------------------------
+
+function toBindingState(value: unknown): Unknownable<BindingState> {
+  const raw = toStr(value)
+  return (BINDING_STATES as readonly string[]).includes(raw) ? (raw as BindingState) : 'unknown'
+}
+
+export function bindingStateLabel(state: Unknownable<BindingState>): string {
+  if (state === 'unknown') return '未知状态（fail-safe）'
+  return BINDING_STATE_LABELS[state]
+}
+
+/** 绑定行视图（白名单投影；无 secret/payload——纯授权元数据）。 */
+export type BindingView = {
+  systemId: EntityId
+  externalOrganizationId: string
+  organizationId: EntityId | null
+  orgDisplayName: string
+  bindingState: Unknownable<BindingState>
+  enabled: boolean | null
+  confirmedOwnerUserId: EntityId | null
+  confirmedAt: string | null
+  authorizationExpiresAt: string | null
+  requestedAt: string
+  configurationVersion: number
+}
+
+export function toBindingView(raw: unknown): BindingView | null {
+  if (!isPlainRecord(raw)) return null
+  const external = toStr(raw.external_organization_id)
+  if (external.length === 0) return null
+  const safe = pickAllowed(raw, BINDING_SAFE_KEYS)
+  const systemRaw = isPlainRecord(raw.system) ? raw.system : null
+  return {
+    systemId: toId(safe.system_id) ?? (systemRaw === null ? '' : toId(systemRaw.id) ?? ''),
+    externalOrganizationId: external,
+    organizationId: toId(safe.organization_id),
+    orgDisplayName: toStr(safe.org_display_name),
+    bindingState: toBindingState(safe.binding_state),
+    enabled: typeof safe.enabled === 'boolean' ? safe.enabled : null,
+    confirmedOwnerUserId: toId(safe.confirmed_owner_user_id),
+    confirmedAt: toKeyInstant(safe.confirmed_at),
+    authorizationExpiresAt: toKeyInstant(safe.authorization_expires_at),
+    requestedAt: toStr(safe.requested_at),
+    configurationVersion: toInt(safe.configuration_version, 1),
+  }
+}
+
+export function toBindingList(raw: unknown): BindingView[] {
+  const rawItems = Array.isArray(raw) ? raw : []
+  return rawItems.map((item) => toBindingView(item)).filter((item): item is BindingView => item !== null)
+}
+
+export type BindingPage = {
+  items: BindingView[]
+  total: number
+  page: number
+  size: number
+}
+
+export function toBindingPage(raw: unknown, fallbackSize: number): BindingPage {
+  const record = isPlainRecord(raw) ? raw : {}
+  const items = toBindingList(record.items)
+  return {
+    items,
+    total: toInt(record.total, items.length),
+    page: toInt(record.page, 1),
+    size: toInt(record.size, fallbackSize),
+  }
+}
+
+/**
+ * 授权有效期呈现（GI-12）：null=长期有效；恰等时刻视为已过期
+ * （`expires_at <= now` 判过期，开放问题 E-8 建议口径）；非法时间戳 unknown。
+ */
+export function bindingExpiryState(
+  binding: Pick<BindingView, 'authorizationExpiresAt' | 'bindingState'>,
+  now: number = Date.now()
+): 'revoked' | 'pending' | 'expired' | 'active' | 'noExpiry' | 'unknown' {
+  if (binding.bindingState === 'unknown') return 'unknown'
+  if (binding.bindingState === 'revoked') return 'revoked'
+  if (binding.bindingState === 'pending') return 'pending'
+  if (binding.authorizationExpiresAt === null || binding.authorizationExpiresAt === '') return 'noExpiry'
+  const expiresAt = Date.parse(binding.authorizationExpiresAt)
+  if (Number.isNaN(expiresAt)) return 'unknown'
+  return expiresAt <= now ? 'expired' : 'active'
+}
+
+export function bindingExpiryLabel(state: ReturnType<typeof bindingExpiryState>): string {
+  switch (state) {
+    case 'revoked':
+      return '已解绑'
+    case 'pending':
+      return '待 Owner 确认（未生效）'
+    case 'expired':
+      return '授权已过期'
+    case 'active':
+      return '授权有效（未过期）'
+    case 'noExpiry':
+      return '长期有效（无到期）'
+    default:
+      return '未知（fail-safe）'
+  }
+}
+
+/**
+ * 绑定动作合法性的纯判定（fail-closed；后端仍为最终裁决）：
+ *  - confirm：仅 pending 可确认（GI-10；重复确认 → already_confirmed）；
+ *  - enable/disable/expires：pending 行须先确认（GI-11 pending 禁用非法 → invalid_request）；
+ *  - unbind（含 pending 的「拒绝」）：pending/confirmed/disabled 可解绑；revoked 为终态。
+ */
+export function assertBindingActionAllowed(
+  binding: Pick<BindingView, 'bindingState'>,
+  action: 'confirm' | 'enable' | 'disable' | 'expires' | 'unbind'
+): void {
+  const state = binding.bindingState
+  if (state === 'unknown') {
+    throw new Error('绑定状态不可识别，拒绝操作（fail-closed）')
+  }
+  if (state === 'revoked') {
+    throw new Error('绑定已解绑（终态），不可再操作')
+  }
+  if (action === 'confirm') {
+    if (state !== 'pending') throw new Error('仅待确认（pending）绑定可执行 Owner 确认')
+    return
+  }
+  if (state === 'pending') {
+    // pending 的 unbind = 「拒绝」（GI-13 软解绑）；其余写动作须先确认
+    if (action === 'unbind') return
+    throw new Error('待确认（pending）绑定须先经 Owner 确认，才能执行该操作')
+  }
 }
 
 // ---------------------------------------------------------------------------

@@ -6,12 +6,19 @@ import { describe, expect, it } from 'bun:test'
 import {
   accessKeyExpiryLabel,
   accessKeyExpiryState,
+  assertBindingActionAllowed,
   assertSystemStatusTransition,
   assertWriteAllowed,
+  bindingExpiryLabel,
+  bindingExpiryState,
+  bindingStateLabel,
   classifyIntegrationFailure,
   integrationFailureMessage,
   nextAllowedSystemStatuses,
   splitCredentialSecret,
+  toBindingList,
+  toBindingPage,
+  toBindingView,
   toAccessKeyMeta,
   toAccessKeyMetaList,
   toIssuedKeyOnce,
@@ -24,6 +31,78 @@ import {
 } from './pureFunctions'
 
 const NOW = 1700000000000
+
+describe('绑定投影 / 状态机（AD03）', () => {
+  const raw = {
+    system: { id: '4234567890123456789', name: 'oa-gateway', display_name: 'OA 网关' },
+    external_organization_id: 'ext-oa-0001',
+    organization_id: '1234567890123456789',
+    org_display_name: '测试企业',
+    binding_state: 'confirmed',
+    enabled: true,
+    confirmed_owner_user_id: '1334567890123456789',
+    confirmed_at: '2026-02-01T00:00:00Z',
+    authorization_expires_at: null,
+    requested_at: '2026-01-15T00:00:00Z',
+    configuration_version: 4,
+    secret_hint: 'SHOULD_NOT_LEAK',
+  }
+
+  it('GI-09 行白名单投影：system 包裹展开、enabled 布尔、未知键丢弃', () => {
+    const view = toBindingView(raw)
+    expect(view).not.toBeNull()
+    expect(view!.systemId).toBe('4234567890123456789')
+    expect(view!.externalOrganizationId).toBe('ext-oa-0001')
+    expect(view!.organizationId).toBe('1234567890123456789')
+    expect(view!.bindingState).toBe('confirmed')
+    expect(view!.enabled).toBe(true)
+    expect(view!.configurationVersion).toBe(4)
+    expect(JSON.stringify(view)).not.toContain('SHOULD_NOT_LEAK')
+  })
+
+  it('缺 external_organization_id 行丢弃；非法 state fail-safe unknown', () => {
+    expect(toBindingView({ organization_id: '1' })).toBeNull()
+    const list = toBindingList([raw, { external_organization_id: 'x', binding_state: 'weird' }, 'bad'])
+    expect(list).toHaveLength(2)
+    expect(list[1]!.bindingState).toBe('unknown')
+    expect(bindingStateLabel('unknown')).toContain('未知')
+  })
+
+  it('toBindingPage 分页投影', () => {
+    const page = toBindingPage({ items: [raw], total: 7, page: 2, size: 10 }, 10)
+    expect(page.items).toHaveLength(1)
+    expect(page.total).toBe(7)
+  })
+
+  it('授权有效期呈现：pending/revoked 优先、null=长期、恰等含等号、非法 unknown', () => {
+    expect(bindingExpiryState({ bindingState: 'pending', authorizationExpiresAt: null }, NOW)).toBe('pending')
+    expect(bindingExpiryState({ bindingState: 'revoked', authorizationExpiresAt: null }, NOW)).toBe('revoked')
+    expect(bindingExpiryState({ bindingState: 'confirmed', authorizationExpiresAt: null }, NOW)).toBe('noExpiry')
+    expect(bindingExpiryState({ bindingState: 'confirmed', authorizationExpiresAt: '2020-01-01T00:00:00Z' }, NOW)).toBe('expired')
+    const equalMoment = '2023-11-14T22:13:20.000Z' // = NOW（毫秒）
+    expect(bindingExpiryState({ bindingState: 'confirmed', authorizationExpiresAt: equalMoment }, NOW)).toBe('expired')
+    expect(bindingExpiryState({ bindingState: 'confirmed', authorizationExpiresAt: 'not-a-date' }, NOW)).toBe('unknown')
+    expect(bindingExpiryLabel('pending')).toContain('待 Owner 确认')
+    expect(bindingExpiryLabel('noExpiry')).toContain('长期有效')
+  })
+
+  it('绑定动作纯判定（fail-closed）', () => {
+    const pendingRow = { bindingState: 'pending' as const }
+    const confirmedRow = { bindingState: 'confirmed' as const }
+    const disabledRow = { bindingState: 'disabled' as const }
+    const revokedRow = { bindingState: 'revoked' as const }
+    const unknownRow = { bindingState: 'unknown' as const }
+    expect(() => assertBindingActionAllowed(pendingRow, 'confirm')).not.toThrow()
+    expect(() => assertBindingActionAllowed(confirmedRow, 'confirm')).toThrow(/pending/)
+    expect(() => assertBindingActionAllowed(pendingRow, 'disable')).toThrow(/Owner 确认/)
+    expect(() => assertBindingActionAllowed(disabledRow, 'enable')).not.toThrow()
+    expect(() => assertBindingActionAllowed(confirmedRow, 'expires')).not.toThrow()
+    expect(() => assertBindingActionAllowed(pendingRow, 'unbind')).not.toThrow()
+    expect(() => assertBindingActionAllowed(revokedRow, 'unbind')).toThrow(/终态/)
+    expect(() => assertBindingActionAllowed(revokedRow, 'enable')).toThrow(/终态/)
+    expect(() => assertBindingActionAllowed(unknownRow, 'confirm')).toThrow(/不可识别/)
+  })
+})
 
 describe('系统投影', () => {
   it('GI-01 列表行白名单投影（丢弃未知键，ID 字符串化）', () => {

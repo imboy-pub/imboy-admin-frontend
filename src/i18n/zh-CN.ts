@@ -256,6 +256,50 @@ export const zhCN = {
   'ent.integration.colCreatedAt': '创建时间',
   'ent.integration.readonlyHint': '当前角色只有只读权限（缺少 {permission}）：写入口不可用。',
   'ent.integration.archivedHint': '系统已归档：全部写动作关闭。',
+
+  /* ---------- 企业来源绑定（AD03） ---------- */
+  'ent.integration.bindingsPanelTitle': '企业来源绑定（external_organization_id ↔ 平台组织）',
+  'ent.integration.createBindingButton': '发起绑定',
+  'ent.integration.createBindingTitle': '发起企业来源绑定',
+  'ent.integration.createBindingDescription':
+    '落一条待确认（pending）绑定行：Owner 在 adm 会话下确认激活后方可用（ADR-03）。注意：Admin 侧发起端点为 v0.9 合同 delta 候选（GI-14，INT01 拍板），后端未实现时将诚实失败；正规发起通道是第三方系统经内部端点 INT-51。',
+  'ent.integration.externalOrgLabel': 'external_organization_id（来源侧外部企业 ID，≤256 字节）',
+  'ent.integration.externalOrgPlaceholder': '例如 ext-oa-0001',
+  'ent.integration.submitBinding': '发起绑定（落 pending）',
+  'ent.integration.colExternalOrg': '外部企业 ID',
+  'ent.integration.colOrg': '平台组织',
+  'ent.integration.colBindingState': '绑定状态',
+  'ent.integration.colAuthExpiry': '授权有效期',
+  'ent.integration.colConfirmedAt': '确认时间',
+  'ent.integration.enabledBadge': 'enabled',
+  'ent.integration.confirmBindingButton': 'Owner 确认',
+  'ent.integration.rejectBindingButton': '拒绝',
+  'ent.integration.enableBindingButton': '启用',
+  'ent.integration.disableBindingButton': '停用',
+  'ent.integration.expiresBindingButton': '有效期',
+  'ent.integration.unbindBindingButton': '解绑',
+  'ent.integration.confirmBindingTitle': 'Owner 确认激活绑定（GI-10）',
+  'ent.integration.confirmBindingDescription':
+    '确认仅可在 adm 会话鉴权下进行（ADR-03）：输入目标平台组织 TSID 与该组织的可信 Owner/管理员 user TSID；确认后原子落 organization_id + confirmed_owner_user_id + confirmed_at + enabled=true（expected_version CAS）。',
+  'ent.integration.confirmOrgLabel': '目标平台组织 TSID（organization_id）',
+  'ent.integration.confirmOwnerLabel': '可信 Owner/管理员 user TSID（owner_user_id）',
+  'ent.integration.rejectBindingTitle': '拒绝/解绑绑定（GI-13 软解绑）',
+  'ent.integration.rejectBindingDescription':
+    '将 {extOrg} 的绑定置为 revoked + enabled=false（不物理删行，保审计连续性）。pending 行即「拒绝」；已确认行为「解绑」。',
+  'ent.integration.disableBindingTitle': '停用绑定（GI-11）',
+  'ent.integration.disableBindingDescription':
+    '停用后 {extOrg} 的 internal 认证链按 org 门拒绝（binding_disabled）；同系统其他绑定不受影响（行级独立）。',
+  'ent.integration.enableBindingTitle': '启用绑定（GI-11）',
+  'ent.integration.enableBindingDescription': '重新放行 {extOrg} 的绑定（需已确认且未过期；expected_version CAS）。',
+  'ent.integration.expiresBindingTitle': '授权有效期设置（GI-12）',
+  'ent.integration.expiresBindingDescription':
+    '过期判定在认证链（expires_at <= now 判过期，恰等含等号）；null=取消期限（长期有效）。',
+  'ent.integration.expiresInputLabel': 'authorization_expires_at（RFC3339）',
+  'ent.integration.expiresCancelLabel': '取消期限（置 null = 长期有效）',
+  'ent.integration.bindingsEmpty': '该系统暂无企业来源绑定',
+  'ent.integration.bindingsEmptyHint': '可发起绑定（delta 候选端点，后端未实现时诚实失败），或等待第三方系统经内部端点发起。',
+  'ent.integration.bindingsLoading': '加载绑定列表...',
+  'ent.integration.bindingsLoadError': '加载绑定列表失败：{message}',
 } as const
 
 export type I18nKey = keyof typeof zhCN
