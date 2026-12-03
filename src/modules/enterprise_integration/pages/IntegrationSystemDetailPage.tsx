@@ -22,6 +22,8 @@ import {
 import { changeSystemStatus, getSystemDetail, newIdempotencyKey } from '../api/public'
 import { AccessKeyPanel } from '../components/AccessKeyPanel'
 import { SystemBindingPanel } from '../components/SystemBindingPanel'
+import { WebhookConfigPanel } from '../components/WebhookConfigPanel'
+import { WebhookDeliveryPanel } from '../components/WebhookDeliveryPanel'
 
 function toApiError(err: unknown): ApiErrorLike | null {
   return err && typeof err === 'object' ? (err as ApiErrorLike) : null
@@ -167,6 +169,8 @@ export function IntegrationSystemDetailPage() {
 
           {/* AD03：企业来源绑定治理（GI-09..13 + GI-14 delta 候选；BE02 未实现时诚实失败） */}
           <SystemBindingPanel systemId={systemId} />
+          <WebhookConfigPanel key={`webhook-config-${systemId}`} systemId={systemId} systemActive={detail.status === 'active'} />
+          <WebhookDeliveryPanel key={`webhook-delivery-${systemId}`} systemId={systemId} />
         </>
       )}
 

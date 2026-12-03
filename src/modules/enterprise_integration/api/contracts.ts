@@ -193,6 +193,11 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   integration_binding_enabled: '绑定启用',
   integration_binding_expired_set: '绑定有效期设置',
   integration_binding_revoked: '绑定解绑',
+  integration_webhook_config_created: '创建 Webhook 订阅',
+  integration_webhook_key_rotated: '轮换 Webhook 签名密钥',
+  integration_webhook_status_changed: '变更 Webhook 订阅状态',
+  integration_webhook_config_deleted: '删除 Webhook 订阅',
+  integration_webhook_replay_issued: '重放 Webhook 投递',
 }
 
 export function auditActionLabel(action: string): string {
