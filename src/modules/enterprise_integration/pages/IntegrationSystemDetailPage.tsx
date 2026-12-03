@@ -1,0 +1,187 @@
+import { useCallback, useState } from 'react'
+import { Link, useParams } from 'react-router-dom'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { ArrowLeft } from 'lucide-react'
+import { Badge } from '@/components/ui/badge'
+import { buttonVariants, Button } from '@/components/ui/button'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { ConfirmDialog, EmptyState, ErrorState, LoadingState, PageHeader } from '@/components/shared'
+import { useAdminPermission } from '@/hooks/useAdminPermission'
+import { getErrorMessage } from '@/lib/errorUtils'
+import { t } from '@/i18n'
+import { READ_PERMISSION, SYSTEM_STATUS_LABELS, WRITE_PERMISSION, type SystemStatus } from '../api/contracts'
+import {
+  classifyIntegrationFailure,
+  integrationFailureMessage,
+  integrationWiredOption,
+  nextAllowedSystemStatuses,
+  systemStatusLabel,
+  toSystemStatus,
+  type ApiErrorLike,
+} from '../api/pureFunctions'
+import { changeSystemStatus, getSystemDetail, newIdempotencyKey } from '../api/public'
+import { AccessKeyPanel } from '../components/AccessKeyPanel'
+
+function toApiError(err: unknown): ApiErrorLike | null {
+  return err && typeof err === 'object' ? (err as ApiErrorLike) : null
+}
+
+/**
+ * Admin 第三方系统集成接入 — 系统详情（`/enterprise/integration-systems/:id`）。
+ *
+ * 组合：生命周期（GI-04，CAS）→ 接入密钥（GI-05..08，secret 一次性）。
+ * 绑定治理面板（GI-09..13，AD03）挂载于同页。
+ */
+export function IntegrationSystemDetailPage() {
+  const params = useParams<{ id: string }>()
+  const systemId = (params.id ?? '').trim()
+  const scopeReady = systemId.length > 0
+
+  const { allowed: canWrite } = useAdminPermission({ permission: WRITE_PERMISSION })
+
+  const query = useQuery({
+    queryKey: ['enterprise_integration', 'system', systemId],
+    queryFn: () => getSystemDetail(systemId),
+    enabled: scopeReady,
+  })
+
+  const queryClient = useQueryClient()
+  const [pendingStatus, setPendingStatus] = useState<SystemStatus | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
+
+  const statusMutation = useMutation({
+    mutationFn: async (target: SystemStatus) => {
+      const detail = query.data
+      if (!detail) throw new Error('系统详情未加载')
+      return changeSystemStatus(
+        systemId,
+        { currentStatus: detail.status, target, expectedVersion: detail.configurationVersion },
+        { permissions: canWrite ? [WRITE_PERMISSION] : [], idempotencyKey: newIdempotencyKey() }
+      )
+    },
+    onSuccess: () => {
+      setActionError(null)
+      void queryClient.invalidateQueries({ queryKey: ['enterprise_integration', 'system', systemId] })
+      void queryClient.invalidateQueries({ queryKey: ['enterprise_integration', 'systems'] })
+    },
+    onError: (err: unknown) => {
+      const kind = classifyIntegrationFailure(toApiError(err), integrationWiredOption())
+      setActionError(`${integrationFailureMessage(kind)}（${getErrorMessage(err)}）`)
+    },
+    onSettled: () => setPendingStatus(null),
+  })
+
+  const refetch = useCallback(() => {
+    void query.refetch()
+  }, [query])
+
+  const detail = query.data
+  const failureKind = query.error
+    ? classifyIntegrationFailure(toApiError(query.error), integrationWiredOption())
+    : null
+  const allowedTargets = detail === undefined ? [] : nextAllowedSystemStatuses(detail.status)
+  const archived = detail !== undefined && detail.status === 'archived'
+
+  return (
+    <div className="space-y-4" data-page="integration-system-detail">
+      <PageHeader
+        title={t('ent.integration.detailTitle')}
+        description={`读取权限 ${READ_PERMISSION}；写动作需 ${WRITE_PERMISSION} 且需二次确认。`}
+      />
+      <div className="flex flex-wrap items-center gap-3 text-sm">
+        <Link
+          className={buttonVariants({ variant: 'ghost', size: 'sm' })}
+          to="/enterprise/integration-systems"
+        >
+          <ArrowLeft className="mr-1 h-4 w-4" />
+          {t('ent.integration.backToList')}
+        </Link>
+        <span className="font-mono text-xs text-muted-foreground">system_id={systemId || '（缺失）'}</span>
+      </div>
+
+      {!scopeReady ? (
+        <EmptyState title="缺少 system_id" description="详情页需要 URL 携带 system_id。" />
+      ) : query.isLoading ? (
+        <LoadingState message={t('ent.integration.listLoadError', { message: '...' })} />
+      ) : failureKind !== null || detail === undefined ? (
+        <ErrorState
+          message={t('ent.integration.listLoadError', {
+            message: integrationFailureMessage(failureKind ?? 'unknown'),
+          })}
+          onRetry={refetch}
+        />
+      ) : (
+        <>
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between space-y-0">
+              <CardTitle className="text-base">{detail.displayName || detail.name || '(未命名系统)'}</CardTitle>
+              <Badge
+                variant={detail.status === 'active' ? 'secondary' : detail.status === 'unknown' ? 'destructive' : 'outline'}
+                data-testid="integration-system-detail-status"
+              >
+                {systemStatusLabel(detail.status)}
+              </Badge>
+            </CardHeader>
+            <CardContent className="space-y-1 text-xs text-muted-foreground">
+              <p className="font-mono">name: {detail.name || '-'}</p>
+              <p className="font-mono">configuration_version: {detail.configurationVersion}</p>
+              <p className="font-mono">created_at: {detail.createdAt || '-'}</p>
+              <p className="font-mono">updated_at: {detail.updatedAt || '-'}</p>
+            </CardContent>
+          </Card>
+
+          <Card data-testid="integration-lifecycle-card">
+            <CardHeader className="flex flex-row items-center justify-between space-y-0">
+              <CardTitle className="text-base">{t('ent.integration.lifecycleCardTitle')}</CardTitle>
+              <div className="flex gap-2">
+                {allowedTargets.map((target) => (
+                  <Button
+                    key={target}
+                    size="sm"
+                    variant={target === 'archived' ? 'destructive' : 'outline'}
+                    disabled={!canWrite || archived || statusMutation.isPending}
+                    onClick={() => setPendingStatus(target)}
+                    data-testid={`integration-status-to-${target}`}
+                  >
+                    → {SYSTEM_STATUS_LABELS[target]}
+                  </Button>
+                ))}
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              {actionError !== null && (
+                <p className="text-xs text-destructive" role="alert" data-testid="integration-status-action-error">
+                  {actionError}
+                </p>
+              )}
+              <p className="text-xs text-muted-foreground">
+                {detail.status === 'unknown'
+                  ? '当前状态不可识别（fail-closed），写迁移关闭。'
+                  : `当前：${systemStatusLabel(toSystemStatus(detail.status))}；允许迁移：${allowedTargets.map((s) => SYSTEM_STATUS_LABELS[s]).join(' / ') || '（终态）'}`}
+              </p>
+            </CardContent>
+          </Card>
+
+          <AccessKeyPanel systemId={systemId} systemArchived={archived} />
+        </>
+      )}
+
+      <ConfirmDialog
+        open={pendingStatus !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingStatus(null)
+        }}
+        title={t('ent.integration.statusChangeConfirmTitle')}
+        description={t('ent.integration.statusChangeConfirmDescription', {
+          target: pendingStatus === null ? '' : SYSTEM_STATUS_LABELS[pendingStatus],
+        })}
+        confirmText={t('ent.integration.confirmExecute')}
+        variant={pendingStatus === 'archived' ? 'destructive' : 'default'}
+        loading={statusMutation.isPending}
+        onConfirm={() => {
+          if (pendingStatus !== null) statusMutation.mutate(pendingStatus)
+        }}
+      />
+    </div>
+  )
+}
