@@ -4,6 +4,7 @@
  * 不新建平行服务（Reuse Matrix：Organization → modules/organization/api/public.ts）。
  */
 import { useQuery } from '@tanstack/react-query'
+import { shouldRetryQuery } from '@/lib/apiResilience'
 import { getOrganizations } from '@/modules/organization/api/public'
 
 interface OrganizationFilterOption {
@@ -27,6 +28,6 @@ export function useEnterpriseOrganizationOptions(enabled: boolean) {
     },
     enabled,
     staleTime: 60_000,
-    retry: 1,
+    retry: shouldRetryQuery,
   })
 }

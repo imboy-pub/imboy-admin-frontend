@@ -2,6 +2,7 @@ import axios, { AxiosError, AxiosInstance, InternalAxiosRequestConfig } from 'ax
 import { ApiResponse, ApiError } from '@/types/api'
 import { startTopLoading, finishTopLoading } from '@/components/shared/TopLoadingBar'
 import { safeParseBigIntJson } from '@/lib/safeParseBigIntJson'
+import { parseRetryAfterMs } from '@/lib/apiResilience'
 import { useAuthStore } from '@/stores/authStore'
 
 export const BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api/adm'
@@ -35,6 +36,7 @@ function httpStatusMessage(status?: number): string {
     case 404: return '请求的资源不存在'
     case 422: return '请求数据验证失败'
     case 429: return '请求过于频繁，请稍后重试'
+    case 503: return '功能暂时不可用，请稍后重试'
     default:
       if (status && status >= 500) return '服务器错误，请稍后重试'
       return '网络错误'
@@ -42,9 +44,26 @@ function httpStatusMessage(status?: number): string {
 }
 
 export function toApiError(error: Pick<AxiosError<ApiResponse>, 'response' | 'message'>): ApiError {
+  const status = error.response?.status
+  const data = error.response?.data
+  const businessCode = typeof data?.code === 'number' ? data.code : undefined
+  const meta = data?.meta
+  const degraded = meta?.degraded === true
+  const overloaded = status === 429 || status === 503
+  const metadataRetry = meta?.retry_after_ms
+  const retryAfterMs = parseRetryAfterMs(error.response?.headers?.['retry-after']) ??
+    (typeof metadataRetry === 'number' && Number.isSafeInteger(metadataRetry) && metadataRetry >= 0
+      ? metadataRetry : undefined)
   return {
-    code: error.response?.data?.code || error.response?.status || -1,
-    msg: error.response?.data?.msg || httpStatusMessage(error.response?.status) || error.message || '网络错误',
+    code: overloaded ? status : degraded ? 503 : businessCode || status || -1,
+    businessCode,
+    httpStatus: status,
+    retryAfterMs,
+    degraded,
+    meta,
+    msg: overloaded ? httpStatusMessage(status)
+      : degraded ? httpStatusMessage(503)
+      : data?.msg || (status && status >= 200 && status < 300 ? '请求失败' : httpStatusMessage(status)) || error.message || '网络错误',
   }
 }
 
@@ -93,6 +112,10 @@ client.interceptors.request.use(
 client.interceptors.response.use(
   (response) => {
     finishTopLoading()
+    // Remain authoritative even when a caller customizes axios validateStatus.
+    if (response.status === 429 || response.status === 503) {
+      return Promise.reject(toApiError({ response, message: '' }))
+    }
     // 登录页等接口会返回 HTML，不做 API 包装校验
     if (typeof response.data === 'string') {
       return response
@@ -106,12 +129,8 @@ client.interceptors.response.use(
 
     const data = response.data as ApiResponse
 
-    if (data.code !== 0) {
-      const error: ApiError = {
-        code: data.code,
-        msg: data.msg || '请求失败',
-      }
-      return Promise.reject(error)
+    if (data.code !== 0 || data.meta?.degraded === true) {
+      return Promise.reject(toApiError({ response, message: '请求失败' }))
     }
     return response
   },

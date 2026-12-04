@@ -5,10 +5,11 @@ import { LoadingState } from '@/components/shared'
 import { useState, useEffect } from 'react'
 import { getCurrentAdminPayload } from '@/modules/identity'
 import { AUTH_EXPIRED_EVENT } from '@/services/api/client'
+import { shouldRetryQuery } from '@/lib/apiResilience'
 
 function AdminSessionOutlet() {
   const [queryClient] = useState(() => new QueryClient({
-    defaultOptions: { queries: { staleTime: 5 * 60 * 1000, retry: 1 } },
+    defaultOptions: { queries: { staleTime: 5 * 60 * 1000, retry: shouldRetryQuery } },
   }))
   useEffect(() => () => queryClient.clear(), [queryClient])
 

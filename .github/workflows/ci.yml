@@ -253,7 +253,8 @@ jobs:
           path: .cross-repo/imboy
           persist-credentials: false
           sparse-checkout: |
-            scripts/check_widget_asset_pairing.sh
+            Makefile
+            scripts/checks/features/check_widget_asset_pairing.sh
             priv/cs_widget_asset_pairing.json
             src/features/customer_service/interfaces/cs_widget_handler.erl
             src/features/customer_service/interfaces/cs_widget_frame_handler.erl
@@ -290,7 +291,7 @@ jobs:
       - name: Check Widget pairing with the release contract
         run: |
           set -euo pipefail
-          ADMIN_REPO_DIR="$GITHUB_WORKSPACE" bash "$IMBOY_REPO_DIR/scripts/check_widget_asset_pairing.sh"
+          ADMIN_REPO_DIR="$GITHUB_WORKSPACE" bash "$IMBOY_REPO_DIR/scripts/checks/features/check_widget_asset_pairing.sh"
           bun run verify:widget-pairing
 
       - name: Build and verify real Widget assets
