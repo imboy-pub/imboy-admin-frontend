@@ -1,6 +1,8 @@
-> **契约状态**：草案（未建模进 `imboy/api/openapi.yaml`）。建模完成后请删除本文档并在 imboy/docs/reference/api/ 查阅正式参考。
+> **文档状态**：联调操作清单（非 API 契约真源）。管理员与角色接口已纳入 Backend OpenAPI；正式路径、方法和请求/响应 schema 以 [Backend 管理 API OpenAPI](https://github.com/imboy-pub/imboy/blob/main/api/openapi-adm.yaml) 及其聚合入口 [openapi.yaml](https://github.com/imboy-pub/imboy/blob/main/api/openapi.yaml) 为准。本文仅保留本仓库使用的 curl 联调示例；接口变更时先更新 Backend OpenAPI，再核对本文示例。
 
 # 管理员与角色联调清单（curl）
+
+> **执行安全：本文部分命令会创建管理员/角色或修改角色权限。** 不要对生产、共享或来源不明的后端执行。先使用一次性隔离数据库和专用测试账号；运行 `scripts/check_admin_role_backend_readiness.sh` 前必须先阅读脚本，不能将它当作只读 readiness probe。
 
 本文档用于联调以下后台能力：
 
