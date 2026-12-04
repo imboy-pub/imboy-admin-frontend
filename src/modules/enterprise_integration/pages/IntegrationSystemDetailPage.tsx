@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
@@ -20,6 +20,8 @@ import {
   type ApiErrorLike,
 } from '../api/pureFunctions'
 import { changeSystemStatus, getSystemDetail, newIdempotencyKey } from '../api/public'
+import { hasVisibleSecret } from '../api/secretOnetime'
+import { SecretOncePanel } from '@/modules/enterprise_apps/components/SecretOncePanel'
 import { AccessKeyPanel } from '../components/AccessKeyPanel'
 import { SystemBindingPanel } from '../components/SystemBindingPanel'
 import { SystemDisplayNamePanel } from '../components/SystemDisplayNamePanel'
@@ -38,8 +40,19 @@ function toApiError(err: unknown): ApiErrorLike | null {
  */
 export function IntegrationSystemDetailPage() {
   const params = useParams<{ id: string }>()
+  const [searchParams] = useSearchParams()
   const systemId = (params.id ?? '').trim()
   const scopeReady = systemId.length > 0
+
+  // AD11：消费创建流导航的 ?reveal=（IntegrationSystemsPage GI-02 成功后写入；
+  // 窗口号=issued.key.id，BE19 GI-02 形状下即 system id）。挂载期一次性判定
+  // （lazy initializer，非 effect）：hasVisibleSecret 非破坏性窥探——窗口在
+  // （未销毁）才挂一次性面板；null/过期/刷新后静默（防 URL 直敲重放——内存仓
+  // 一次性语义不变）。销毁后保持挂载展示墓碑（onDismissed 有意不清态）。
+  const [revealCredentialId] = useState<string | null>(() => {
+    const reveal = (searchParams.get('reveal') ?? '').trim()
+    return reveal.length > 0 && hasVisibleSecret(reveal) ? reveal : null
+  })
 
   const { allowed: canWrite } = useAdminPermission({ permission: WRITE_PERMISSION })
 
@@ -102,6 +115,16 @@ export function IntegrationSystemDetailPage() {
         </Link>
         <span className="font-mono text-xs text-muted-foreground">system_id={systemId || t('ent.integration.systemIdMissingShort')}</span>
       </div>
+
+      {/* AD11：创建流一次性 secret 窗口（?reveal= 消费；销毁后挂墓碑，null/过期静默） */}
+      {revealCredentialId !== null && (
+        <SecretOncePanel
+          credentialId={revealCredentialId}
+          onDismissed={() => {
+            // 有意不清 revealCredentialId：销毁后保持挂载展示墓碑（一次性不可再显语义）
+          }}
+        />
+      )}
 
       {!scopeReady ? (
         <EmptyState
