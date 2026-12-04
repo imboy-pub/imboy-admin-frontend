@@ -133,8 +133,14 @@ test('L6 claim 路由联验（GI-24..26 冻结路由=405；GI-27★ 无路由=40
    * 认证：直接 API 会话（meta→RSA(md5hex)→do_login），不复用 UI 上下文
    * （真实登录链已由 L1 承载；本腿只做路由存在性）。
    */
-  // 认证：复用真实 UI 登录链会话（L6 独立浏览器上下文；passport_per_ip
-  // 预算在本窗充足——fresh 栈 + 单次 UI 登录）
+  // 串跑限流自愈：全量串跑时 test1 的 ~70 次 /api/adm 调用会打满 per-IP
+  // 60/min 滑动窗（406bf72 登记：combined serial runs trip pacing）——
+  // meta 429 → publicKey 缺失 → 登录按钮 disabled → click 等 90s 连坐超时
+  // （W8 复跑两次实证，预算排空 117s 后仍复现）。本腿起跑先等 60s 让
+  // test1 突发整体滑出窗口，再复用真实 UI 登录链会话（L6 独立浏览器
+  // 上下文）；300s 时限对齐 L1-L5 腿的限流窗放宽。
+  test.setTimeout(300_000)
+  await page.waitForTimeout(60_000)
   await loginAsAdmin(page, credentials)
   const authCookies = await page.context().cookies()
   const cookieHeader = authCookies.map((c2) => `${c2.name}=${c2.value}`).join('; ')
