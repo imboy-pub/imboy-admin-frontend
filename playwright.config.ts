@@ -61,6 +61,7 @@ export default defineConfig({
     '**/customer-service-hosted/**',
     '**/customer-service-int02/**',
     '**/enterprise-ent-int01/**',
+    '**/enterprise-integration/**', // E2E11 专属栈：硬依赖真实 Cowboy 隔离栈 + 种子（ent-int01 同理由）
     // AT13 (2026-11-09)：helpers/a04-runtime.test.cjs 是 node:test 原生单测
     // （bun test 口径），非 playwright spec——默认 testMatch 误收集后模块级
     // `ts.createSourceFile` 在 playwright loader 下炸（ts 为 undefined），
