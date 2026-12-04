@@ -47,7 +47,7 @@ def check(root: Path) -> list[str]:
     actual = {
         path.name
         for path in scripts.iterdir()
-        if path.is_file() and path.name != "README.md"
+        if path.is_file() and path.name not in {"README.md", "AGENTS.md"}
     }
     unexpected = sorted(actual - ROOT_ALLOWLIST - {"check_script_layout.py"})
     missing = sorted(ROOT_ALLOWLIST - actual)
