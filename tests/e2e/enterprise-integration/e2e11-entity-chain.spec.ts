@@ -84,7 +84,7 @@ async function openSystemsPage(page: Page): Promise<void> {
 void openSystemsPage
 
 test('E2E11 实体链（S2 登录 → S3 创建 → S4 detail → S5 轮换 → S6 撤销 → S7 绑定 best-effort）', async ({ page }) => {
-  test.setTimeout(540_000)
+  test.setTimeout(300_000)
   // 背景噪音熔断（run4/run5 实证：429 风暴下 layout/小组件重试可打 ~3200 次
   // /api/adm 调用，自耗 per-IP 60/min 预算直至测试超时）——与本链无关的
   // 轮询面在网络层 abort，不占后端预算；本链消费的 GI 端点不受影响。
@@ -97,6 +97,12 @@ test('E2E11 实体链（S2 登录 → S3 创建 → S4 detail → S5 轮换 → 
     await page.route(pattern, (route) => route.abort())
   }
   const legs: LegResult[] = []
+  // run8 插桩：pageerror + console.error 捕获（S3b 根因单查——AD11 面板不渲染嫌疑）
+  const pageErrors: string[] = []
+  page.on('pageerror', (err) => pageErrors.push(`pageerror: ${err.message.slice(0, 160)}`))
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') pageErrors.push(`console.error: ${msg.text().slice(0, 160)}`)
+  })
   const apiCalls: Array<{ url: string; status: number; method: string }> = []
   page.on('response', (response) => {
     if (response.url().includes('/api/adm')) {
@@ -187,7 +193,7 @@ test('E2E11 实体链（S2 登录 → S3 创建 → S4 detail → S5 轮换 → 
       await page.goto('/enterprise/integration-systems')
       const row = page.locator('tr', { hasText: systemName }).first()
       await expect(row).toBeVisible({ timeout: 30_000 })
-      const href = await row.locator('a[href*="/enterprise/integration-systems/"]').first().getAttribute('href')
+      const href = await row.locator('a[href*="/enterprise/integration-systems/"]').first().getAttribute('href', { timeout: 15_000 })
       expect(href, 'S3a: 列表行应携 detail 链接').toBeTruthy()
       systemId = (href as string).split('/').pop() as string
     }
@@ -215,10 +221,22 @@ test('E2E11 实体链（S2 登录 → S3 创建 → S4 detail → S5 轮换 → 
       ).toBeTruthy()
       record('S3b_secret_once', 'PASS', '创建流一次性面板捕获+掩码+销毁后墓碑 ok（AD11 reveal 消费）')
     } catch (err) {
+      const probe = await page
+        .evaluate(() => ({
+          href: location.href,
+          secretOnceNodes: [...document.querySelectorAll('[data-testid^="secret-once"]')].map((el) =>
+            el.getAttribute('data-testid')
+          ),
+          pageFlag: document.querySelector('[data-page]')?.getAttribute('data-page') ?? null,
+          headigin: document.querySelector('h1')?.textContent ?? null,
+        }))
+        .catch(() => null)
+      console.log(`[E2E11] S3b probe=${JSON.stringify(probe)}`)
+      console.log(`[E2E11] S3b pageErrors=${JSON.stringify(pageErrors.slice(-8))}`)
       record(
         'S3b_secret_once',
         'FAIL',
-        `一次性面板未渲染（?reveal= 无消费者产品缺口，见 receipt finding#2）；err=${err instanceof Error ? err.message.slice(0, 120) : String(err).slice(0, 120)}`
+        `一次性面板未渲染（run8 插桩在案）；err=${err instanceof Error ? err.message.slice(0, 120) : String(err).slice(0, 120)}`
       )
     }
   } else {
@@ -240,7 +258,7 @@ test('E2E11 实体链（S2 登录 → S3 创建 → S4 detail → S5 轮换 → 
       // GI-05 密钥元数据表：恰一行（首密钥），且无 secret/digest 列值
       const keyRows = page.locator('[data-access-key-id]')
       await expect(keyRows).toHaveCount(1)
-      const keyId = await keyRows.first().getAttribute('data-access-key-id')
+      const keyId = await keyRows.first().getAttribute('data-access-key-id', { timeout: 15_000 })
       expect(keyId, 'S4: 首密钥行应在册').toBeTruthy()
       record('S4_detail', 'PASS', `GI-03/GI-05 渲染 ok; system_id=${systemId}; key_id=${keyId}`)
     } catch (err) {
@@ -255,7 +273,7 @@ test('E2E11 实体链（S2 登录 → S3 创建 → S4 detail → S5 轮换 → 
   if (systemId !== '') {
     try {
       const keyRows = page.locator('[data-access-key-id]')
-      const keyId = (await keyRows.first().getAttribute('data-access-key-id')) as string
+      const keyId = (await keyRows.first().getAttribute('data-access-key-id', { timeout: 15_000 })) as string
       await page.getByTestId(`integration-key-rotate-${keyId}`).click()
       await page.getByRole('button', { name: '确认执行' }).click()
       await page.waitForTimeout(1_500)
@@ -344,5 +362,6 @@ test('E2E11 实体链（S2 登录 → S3 创建 → S4 detail → S5 轮换 → 
   console.log(`[E2E11] legs=${JSON.stringify(legs)}`)
   const non2xx = apiCalls.filter((c) => c.status >= 400).map((c) => `${c.method} ${c.url}=${c.status}`)
   console.log(`[E2E11] api_calls=${apiCalls.length} non2xx=${non2xx.join(' | ')}`)
+  console.log(`[E2E11] pageErrors=${JSON.stringify(pageErrors.slice(-10))}`)
   expect(s3a?.verdict, 'S3a 创建是实体链根腿（红=整链不成立，如实红）').toBe('PASS')
 })
