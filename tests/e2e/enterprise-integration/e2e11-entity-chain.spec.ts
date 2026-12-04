@@ -251,6 +251,25 @@ test('E2E11 实体链（S2 登录 → S3 创建 → S4 detail → S5 轮换 → 
       ])
       console.log(`[E2E11] S3b probe=${JSON.stringify(probe)}`)
       console.log(`[E2E11] S3b pageErrors=${JSON.stringify(pageErrors.slice(-8))}`)
+      // run11 remount 探针（组件级单测 I 场景的端侧对应物）：SPA 返回列表再前进
+      // 回 detail → 页面重挂载 → reveal initializer 重判。面板出现=窗口在页面
+      // store 实例中（首挂载竞态假说）；仍缺席=窗口不在页面 store（双模块实例/
+      // 未武装假说）。全部有界，不改变 FAIL 判定。
+      let remountProbe: string
+      try {
+        await page.goBack({ timeout: 10_000 })
+        await page.waitForTimeout(1_500)
+        await page.goForward({ timeout: 10_000 })
+        await page.waitForTimeout(2_000)
+        const remountPanel = await page
+          .getByTestId('secret-once-value')
+          .isVisible({ timeout: 8_000 })
+          .catch(() => false)
+        remountProbe = `panel=${remountPanel} url=${page.url().slice(-72)}`
+      } catch (probeErr) {
+        remountProbe = `error:${probeErr instanceof Error ? probeErr.message.slice(0, 80) : String(probeErr).slice(0, 80)}`
+      }
+      console.log(`[E2E11] S3b remount-probe=${remountProbe}`)
       record(
         'S3b_secret_once',
         'FAIL',
