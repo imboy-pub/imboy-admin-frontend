@@ -18,6 +18,7 @@
 从仓库根目录运行：
 
 ```bash
+python3 scripts/check_script_layout.py
 bun run check
 bun test --isolate
 bun run build
@@ -35,6 +36,9 @@ bun run test:e2e:list
 - 不在脚本、示例或日志中写入真实 Cookie、密码、Token 或生产连接串。
 
 ## 维护规则
+
+根目录白名单由 `scripts/check_script_layout.py` 检查，并已接入 Admin CI。新增根目录脚本必须同时说明用途并更新白名单；优先将新内部工具放入有明确职责的子目录。
+
 
 新增脚本前先检查 `package.json` 是否已有等价命令，并搜索 CI、Docker、文档和其他脚本的调用方。脚本应有单一明确职责、可理解的退出码和安全说明。脚本测试放在 `scripts/test/` 或现有测试体系中；业务端到端测试放在 `tests/e2e/`。
 
