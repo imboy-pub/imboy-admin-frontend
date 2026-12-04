@@ -1,9 +1,9 @@
 /**
- * Owner 认领治理面 HTTP 服务层（GI-24/25/26 + GI-27/28★ 草案；BE17 未接线）。
+ * Owner 认领治理面 HTTP 服务层（GI-24/25/26 + GI-27/28★ 草案；BE17 已接线）。
  *
  * 纪律（镜像 public.ts / webhookPublic.ts）：
- *  1. `OWNER_CLAIM_BACKEND_WIRED = false` 期间**显式拒绝**一切请求（读写均无
- *     网络副作用），页面诚实失败，不伪造数据；
+ *  1. `OWNER_CLAIM_BACKEND_WIRED` 为回滚开关（当前 true）：置 false 时**显式
+ *     拒绝**一切请求（读写均无网络副作用），页面诚实失败，不伪造数据；
  *  2. **写面 fail-closed 双闸**：缺 `enterprise_business:write` 即在发请求前
  *     抛错；请求体过 `assertNoBareOwnerRewrite`（裸 owner_id 改写熔断）后才发出；
  *  3. 读面过 secret/payload 熔断守卫（本域无 secret 签发，无需指纹回显比对，

@@ -4,8 +4,8 @@ import { ENTERPRISE_INTEGRATION_BASE } from './contracts'
 // BE11 GI-16..21/23 = INT01 FROZEN（backend adm_enterprise_integration_handler
 // 已实现并对照：GI-20 启停=POST 条目本体、GI-21 软删 CAS=expected_version 走
 // query、GI-17 列表=裸数组行、行投影=扁平键+整数 status+events 文本串）。
-// GI-22（投递列表）端点实现归 BE15-c1（int01-frozen §④）——本域 WIRED 翻转
-// 待 AD08 真实栈联验绿后执行（INT03 登记项），false 期间诚实失败。
+// GI-22（投递列表）端点实现归 BE15-c1（int01-frozen §④）——AD08 真实栈联验
+// 六腿绿后本域已翻 true（292040e）；置回 false 时诚实失败（回滚开关）。
 export const WEBHOOK_BACKEND_WIRED = true
 
 export const WEBHOOK_EVENTS = [

@@ -16,11 +16,12 @@
  *    审计原因，**禁止裸 owner_id 输入**——结构层面由 `assertNoBareOwnerRewrite`
  *    熔断兜底）；全部动作留审计（operator、时间、前后 owner、证据类型）。
  *
- * ⚠️ 后端状态：BE17 端点已实现（见头注），但 Admin 面尚未经真实栈联验。
- * `OWNER_CLAIM_BACKEND_WIRED = false` 期间一切 404/501 归类为
- * `aggregationUnavailable`，页面诚实失败，不伪造任何数据。
- * **翻转条件（INT03 登记，AD10 更正）= 路径修正（AD10 本卡）+ AD08 真实栈
- * 联验绿**——本卡只修路径，开关不翻。
+ * 后端状态：BE17 端点已实现（见头注），Admin 面已过 AD08 真实栈联验（六腿绿）
+ * 并翻 `OWNER_CLAIM_BACKEND_WIRED = true`（292040e）。该常量保留为**回滚
+ * 开关**：置回 false 时一切 404/501 归类为 `aggregationUnavailable`，页面
+ * 诚实失败，不伪造任何数据。
+ * 翻转依据（INT03 登记，AD10 更正）= 路径修正（AD10）+ AD08 真实栈联验绿——
+ * 两者均已完成。
  */
 import type { EntityId } from '@/types/common'
 
@@ -122,8 +123,8 @@ function organizationPath(organizationId: EntityId): string {
  * GI-24/25/26 = INT01 FROZEN 且 backend 已实现（imboy_router :2300-2308 +
  * adm_enterprise_owner_claim_handler POST-only）——**词序照 backend**：
  * 尾段为 `claim`/`change`/`transfer`，均挂 `/owner-claims` 段。
- * GI-27/28★ 仍未获编号且 backend 无对应路由（本表路径为同族推测，
- * OWNER_CLAIM_BACKEND_WIRED=false 期间不发请求）。
+ * GI-27/28★ 仍未获编号且 backend 无对应路由（本表路径为同族推测；
+ * 回滚开关置 false 时不发请求）。
  */
 export const OWNER_CLAIM_ENDPOINTS = {
   /** GI-27★ 草案（backend 无路由）：企业列表（按 owner_claim_status 过滤） */

@@ -32,8 +32,9 @@ function toApiError(err: unknown): ApiErrorLike | null {
  * 本面板是**唯一**的受控修改入口（CAS `expected_version` 必填，409 归
  * `version_conflict` 分类）；请求体结构上仅含 `display_name` 与
  * `expected_version`（R1-b-A 五别名熔断兜底）。
- * BE08 未接线（SYSTEM_DISPLAY_BACKEND_WIRED=false）期间：编辑入口禁用并
- * 展示诚实「未接线」说明，不发起任何请求、不伪造数据（先例=OwnerClaimPanel）。
+ * 接线状态：SYSTEM_DISPLAY_BACKEND_WIRED 已翻 true（AD08 联验后，292040e）；
+ * 置回 false 时编辑入口禁用并展示诚实「未接线」说明，不发起任何请求、不伪造
+ * 数据（回滚开关，先例=OwnerClaimPanel）。
  */
 export function SystemDisplayNamePanel({ system }: { system: SystemDetail }) {
   const queryClient = useQueryClient()

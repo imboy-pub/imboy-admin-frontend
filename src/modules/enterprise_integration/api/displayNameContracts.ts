@@ -5,7 +5,8 @@
  * 原始出处：be07-be08-contract-draft.md §D + A0 冻结批注改号（GI-14→GI-15）。
  * INT03 对照：backend `system_display_name_action` 已实现且逐字匹配本合同——
  * POST `{display_name, expected_version}` → `{ok, configuration_version}`，
- * 400 缺字段 / 409 version_conflict。WIRED 翻转归 AD08 真实栈联验绿后执行。
+ * 400 缺字段 / 409 version_conflict。接线状态：AD08 真实栈联验后已翻 true
+ * （292040e）。
  *
  * 产品语义（ADR-05 / PRD §3.6 / BE08 §D）：
  *  - display_name **创建即登记**（GI-02 必填 1..256，DDL NOT NULL），
@@ -21,9 +22,10 @@
  *  - 审计：`integration_system_display_name_changed`，diff 仅 `display_name`
  *    （DISPLAY_NAME_AUDIT_DIFF_FIELDS，AUDIT_DIFF_FIELDS 族模式）。
  *
- * ⚠️ 后端状态：BE08 未实现（GI-15 尚未在后端注册）。
- * `SYSTEM_DISPLAY_BACKEND_WIRED = false` 期间一切 404/501 归类为
- * `aggregationUnavailable`，面板诚实失败，不伪造任何数据。
+ * 后端状态：BE08 已实现并注册 GI-15，AD08 联验后
+ * `SYSTEM_DISPLAY_BACKEND_WIRED = true`。该常量保留为**回滚开关**：置回
+ * false 时一切 404/501 归类为 `aggregationUnavailable`，面板诚实失败，
+ * 不伪造任何数据。
  */
 import type { EntityId } from '@/types/common'
 import { ENTERPRISE_INTEGRATION_BASE } from './contracts'

@@ -181,8 +181,8 @@ function OwnerClaimAuditSection({ rows }: { rows: OwnerClaimOrgView[] }) {
  * 挂在系统集成接入页（平台级，无 org 段）。策略 A（ADR-000-13 D-8）：Admin 可
  * 列出「待认领」企业并显示认领状态；不得暴露为可被任意管理员直接改 owner——
  * 本面板无任何裸 owner 输入，动作全部证据驱动并留审计。
- * BE17 未接线（OWNER_CLAIM_BACKEND_WIRED=false）期间：查询不发请求，展示诚实
- * 的「未接线」状态（先例=Webhook 面板）。
+ * 接线状态：OWNER_CLAIM_BACKEND_WIRED 已翻 true（AD08 联验后，292040e）；
+ * 置回 false 时查询不发请求，展示诚实的「未接线」状态（回滚开关，先例=Webhook 面板）。
  */
 export function OwnerClaimPanel() {
   const queryClient = useQueryClient()

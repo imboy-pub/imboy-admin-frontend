@@ -1,9 +1,9 @@
 /**
- * System 发送者展示名受控配置 HTTP 服务层（GI-15；BE08 未接线）。
+ * System 发送者展示名受控配置 HTTP 服务层（GI-15；BE08 已接线）。
  *
  * 纪律（镜像 claimPublic.ts / public.ts）：
- *  1. `SYSTEM_DISPLAY_BACKEND_WIRED = false` 期间**显式拒绝**一切请求
- *     （读写均无网络副作用），面板诚实失败，不伪造数据；
+ *  1. `SYSTEM_DISPLAY_BACKEND_WIRED` 为回滚开关（当前 true）：置 false 时
+ *     **显式拒绝**一切请求（读写均无网络副作用），面板诚实失败，不伪造数据；
  *  2. **写面 fail-closed 双闸**：缺 `enterprise_business:write` 即在发请求前
  *     抛错；请求体过 `assertNoSenderIdentityFields`（R1-b-A 五别名熔断）后
  *     才发出，且只含 `display_name` + `expected_version` 两个合同字段；

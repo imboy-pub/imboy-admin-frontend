@@ -7,7 +7,7 @@
  *  3. 治理面前缀结构上不是内部凭证域前缀；
  *  4. 禁键清单覆盖 secret / digest / payload 家族；SAFE_KEYS 逐字对齐；
  *  5. 分页边界夹紧（1..100，缺省 10）；
- *  6. INTEGRATION_BACKEND_WIRED=false（BE01 未实现，诚实失败）。
+ *  6. INTEGRATION_BACKEND_WIRED 已翻 true（AD08 联验后；回滚开关语义不变）。
  */
 import { describe, expect, it } from 'bun:test'
 

@@ -3,8 +3,8 @@
  *
  * 合同版本：**v0.9 provisional → INT01 FROZEN**（int01-frozen.md：GI-01..13
  * 后端已实现；INT03 对照矩阵见 RESULTS/INT03/receipt.md——GI-14★ 未采纳
- * （绑定发起=INT-51 internal 自服务，backend bindings 分发 GET-only）；
- * WIRED 翻转归 AD08 真实栈联验绿后执行（INT03 登记）。
+ * （绑定发起=INT-51 internal 自服务，backend bindings 分发 GET-only）。
+ * 接线状态：AD08 真实栈联验六腿绿后已翻 true（292040e，四常量同批翻转）。
  *
  * 硬边界（镜像 enterprise_apps/api/contracts.ts:4-7）：
  * Admin 是 **Human/Admin 会话**（adm cookie），**不得**调用内部 HMAC 面
@@ -12,9 +12,10 @@
  * `BASE_URL = '/api/adm'` 之下，最终形如 `/api/adm/enterprise/integration/...`，
  * 与内部凭证域前缀在字符串层面就不相交（凭证对治理面必须 401/403）。
  *
- * ⚠️ 后端状态：GI-01..GI-13 端点**尚未实现**（BE01/BE02 待落地）。
- * `INTEGRATION_BACKEND_WIRED = false` 期间一切 404/501 归类为
- * `aggregationUnavailable`，页面诚实失败，不伪造任何数据。
+ * 后端状态：GI-01..GI-13 端点均已实现（BE01/BE02 等已落地），AD08 真实栈
+ * 联验后 `INTEGRATION_BACKEND_WIRED = true`。该常量保留为**回滚开关**：
+ * 置回 false 时一切 404/501 归类为 `aggregationUnavailable`，页面诚实失败，
+ * 不伪造任何数据（线上排障用，非常态路径）。
  */
 import { coerceEntityId } from '@/lib/entityId'
 import type { EntityId } from '@/types/common'
