@@ -100,6 +100,7 @@ test('E2E11 实体链（S2 登录 → S3 创建 → S4 detail → S5 轮换 → 
   // run8 插桩：pageerror + console.error 捕获（S3b 根因单查——AD11 面板不渲染嫌疑）
   const pageErrors: string[] = []
   page.on('pageerror', (err) => pageErrors.push(`pageerror: ${err.message.slice(0, 160)}`))
+  page.on('crash', () => pageErrors.push('RENDERER-CRASH: page crash event fired'))
   page.on('console', (msg) => {
     if (msg.type() === 'error') pageErrors.push(`console.error: ${msg.text().slice(0, 160)}`)
   })
@@ -209,6 +210,7 @@ test('E2E11 实体链（S2 登录 → S3 创建 → S4 detail → S5 轮换 → 
   // S3b secret_once 面板（创建流缺口腿——独立记账；面板若在则照常捕获+掩码+墓碑）
   if (systemId !== '') {
     try {
+      console.log(`[E2E11] S3b start-url=${page.url()}`)
       const landingUrl = page.url()
       if (!landingUrl.includes(systemId)) {
         await page.goto(`/enterprise/integration-systems/${systemId}?reveal=${systemId}`)
@@ -221,16 +223,21 @@ test('E2E11 实体链（S2 登录 → S3 创建 → S4 detail → S5 轮换 → 
       ).toBeTruthy()
       record('S3b_secret_once', 'PASS', '创建流一次性面板捕获+掩码+销毁后墓碑 ok（AD11 reveal 消费）')
     } catch (err) {
-      const probe = await page
-        .evaluate(() => ({
-          href: location.href,
-          secretOnceNodes: [...document.querySelectorAll('[data-testid^="secret-once"]')].map((el) =>
-            el.getAttribute('data-testid')
+      const probe = await Promise.race([
+        page
+          .evaluate(() => ({
+            href: location.href,
+            secretOnceNodes: [...document.querySelectorAll('[data-testid^="secret-once"]')].map((el) =>
+              el.getAttribute('data-testid')
+            ),
+            pageFlag: document.querySelector('[data-page]')?.getAttribute('data-page') ?? null,
+          }))
+          .then(
+            (v) => ({ ok: true, v }),
+            (e) => ({ ok: false, err: `evaluate-throw: ${String(e).slice(0, 120)}` })
           ),
-          pageFlag: document.querySelector('[data-page]')?.getAttribute('data-page') ?? null,
-          headigin: document.querySelector('h1')?.textContent ?? null,
-        }))
-        .catch(() => null)
+        new Promise((r) => setTimeout(() => r({ ok: false, err: 'evaluate-hang>10s(main-thread-blocked)' }), 10_000)),
+      ])
       console.log(`[E2E11] S3b probe=${JSON.stringify(probe)}`)
       console.log(`[E2E11] S3b pageErrors=${JSON.stringify(pageErrors.slice(-8))}`)
       record(
