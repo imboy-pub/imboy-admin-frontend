@@ -170,22 +170,33 @@ test('E2E11 实体链（S2 登录 → S3 创建 → S4 detail → S5 轮换 → 
     await page.waitForTimeout(1_500)
     await page.getByTestId('integration-create-submit').click()
     // GI-02 POST 429 自愈：对话框留驻 → 等 30s 窗滑动 → 重提，最多三轮
+    // run10 tests-only bug 修复：对话框成功关闭（SPA 导航 detail）后 error 元素
+    // 残留旧限流文案会让循环误判 429 而再点 submit（locator 无界等待拖死测试、
+    // S3a 误判红；该轮 POST 实际 200 落库产品无恙）——每步先判对话框存活，
+    // 且 error 读取全部显式有界（config 未设 actionTimeout，裸 locator=无界）。
+    const createDialogAlive = () => page.locator('#ei-create-name').isVisible().catch(() => false)
     for (let attempt = 0; attempt < 3; attempt += 1) {
+      if (!(await createDialogAlive())) break
       const submitError = await page
         .getByTestId('integration-create-error')
-        .textContent()
+        .textContent({ timeout: 5_000 })
         .catch(() => null)
-      if (submitError === null || (!submitError.includes('429') && !submitError.includes('频繁'))) break
+      if (submitError === null || submitError.trim().length === 0) break
+      if (!submitError.includes('429') && !submitError.includes('频繁')) break
       console.log(`[E2E11] S3 rate-limited, retry#${attempt + 1} after 30s`)
       await page.waitForTimeout(30_000)
-      await page.getByTestId('integration-create-submit').click()
+      if (!(await createDialogAlive())) break
+      await page.getByTestId('integration-create-submit').click({ timeout: 5_000 })
     }
-    const dialogErrorAfter = await page
-      .getByTestId('integration-create-error')
-      .textContent()
-      .catch(() => null)
-    if (dialogErrorAfter !== null) {
-      throw new Error(`创建对话框错误在册: ${dialogErrorAfter.slice(0, 160)}`)
+    // 终判只认「对话框仍开 + 错误非空」= 真失败；对话框已关（成功导航）即为绿
+    if (await createDialogAlive()) {
+      const dialogErrorAfter = await page
+        .getByTestId('integration-create-error')
+        .textContent({ timeout: 5_000 })
+        .catch(() => null)
+      if (dialogErrorAfter !== null && dialogErrorAfter.trim().length > 0) {
+        throw new Error(`创建对话框错误在册: ${dialogErrorAfter.slice(0, 160)}`)
+      }
     }
     // system_id 主源=POST 200 响应体；兜底=列表行 href（单轮 30s 宽限）
     if (systemId === '') {
