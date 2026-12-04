@@ -228,7 +228,11 @@ test('E2E11 实体链（S2 登录 → S3 创建 → S4 detail → S5 轮换 → 
   // ---- S4 detail（GI-03/GI-05 真实渲染）——system_id 已由 S3a 取自列表行 href（真源）----
   if (systemId !== '') {
     try {
-      await page.goto(`/enterprise/integration-systems/${systemId}`)
+      // run5/run6 实证：创建成功后 app 已自动导航到 detail——此处的 goto 疑似
+      // 主线程饥饿下永不返回（finding#3）——已在目标 URL 则不再导航
+      if (!page.url().includes(systemId)) {
+        await page.goto(`/enterprise/integration-systems/${systemId}`, { timeout: 20_000 })
+      }
       await expect(page).toHaveURL(new RegExp(`/enterprise/integration-systems/${systemId}`))
       await expect(page.getByTestId('integration-access-key-panel')).toBeVisible({ timeout: 20_000 })
       await expect(page.getByTestId('integration-lifecycle-card')).toBeVisible()
