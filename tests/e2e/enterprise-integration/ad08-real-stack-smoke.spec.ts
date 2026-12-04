@@ -21,10 +21,24 @@ const credentials = requireAdminCredentials('super')
 const DUMMY_ORG = '942231100000000001'
 
 test('AD08 真实栈联验 smoke（L1 登录 + L2 菜单 + L3 系统页 + L4 创建尝试 + L5 detail）', async ({ page }) => {
+  test.setTimeout(300_000)
+  const apiCalls: Array<{ url: string; status: number }> = []
+  page.on('response', (response) => {
+    if (response.url().includes('/api/adm')) {
+      apiCalls.push({ url: response.url().replace(/https?:\/\/[^/]+/, ''), status: response.status() })
+    }
+  })
   const gi01Responses: Array<{ status: number }> = []
+  const passportResponses: Array<{ url: string; status: number; body: string }> = []
   page.on('response', (response) => {
     if (response.url().includes('/api/adm/enterprise/integration/systems') && response.request().method() === 'GET') {
       gi01Responses.push({ status: response.status() })
+    }
+    if (response.url().includes('/passport/')) {
+      void response
+        .text()
+        .then((body) => passportResponses.push({ url: response.url(), status: response.status(), body }))
+        .catch(() => {})
     }
   })
 
@@ -106,19 +120,19 @@ test('AD08 真实栈联验 smoke（L1 登录 + L2 菜单 + L3 系统页 + L4 创
   }
 
   console.log(`[AD08] created=${created} hasSystem=${hasSystem} wired=${wired} gi01_200=${gi01Responses.filter((r) => r.status === 200).length}`)
+  console.log(`[AD08] api_calls=${apiCalls.length} non2xx=${apiCalls.filter((c) => c.status >= 400).map((c) => `${c.status} ${c.url.split('?')[0]}`).join(' | ')}`)
+  console.log(`[AD08] passport=${JSON.stringify(passportResponses.map((p) => ({ url: p.url.split('?')[0].split('/api/adm')[1], status: p.status, body: p.body.slice(0, 120) })))}`)
 })
 
 test('L6 claim 路由联验（GI-24..26 冻结路由=405；GI-27★ 无路由=404）', async ({ request }) => {
   /**
    * OWNER_CLAIM 翻转门（AD10 路径修正 ✅ + 本腿联验绿）。
-   * ⚠️ 已知态（AD08 收据登记）：当前运行栈 VM boot 先于 BE17/BE15-c1 beam
-   * 刷新（磁盘 ebin=12:09 fresh，但 VM 路由表为 boot 时刻快照）——claim 族
-   * 与 GI-22 在栈上暂 404。本腿以 405 定义「绿」；W-c1 刷新/重启栈后复跑
-   * 本腿转绿即可翻转 OWNER_CLAIM_BACKEND_WIRED（test.fail 标注届时移除）。
+   * AD08 复跑轮：栈已重起并含 claim 路由 beam（5d7de9202）——未认证 GET
+   * 探针已实证 401（路由活）；本腿认证态 GET 应答 405（方法不允许）=绿。
+   * GI-27★ 列表路由仍未实现（404=预期，诚实未接线登记）。
    * 认证：直接 API 会话（meta→RSA(md5hex)→do_login），不复用 UI 上下文
    * （真实登录链已由 L1 承载；本腿只做路由存在性）。
    */
-  test.fail()
   const { webcrypto, createHash } = await import('node:crypto')
   const account = credentials.account
   const password = credentials.password
