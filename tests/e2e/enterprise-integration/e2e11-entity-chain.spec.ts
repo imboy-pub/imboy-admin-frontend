@@ -39,7 +39,11 @@ async function captureSecretOnce(
   const value = page.getByTestId('secret-once-value')
   await expect(value).toBeVisible({ timeout: timeoutMs })
   const secret = (await value.textContent())?.trim() ?? ''
-  expect(secret.startsWith('ibs_'), `${leg}: secret_once 应为 ibs_ 前缀`).toBeTruthy()
+  // run11 实证（本卡）：面板展示 `ibs_<id>.<secret>` 拆分后的 <secret> 段——
+  // 后端 32B CSPRNG → base64url 无 padding（43 字符），`ibs_` 前缀只存在于
+  // credential_prefix 元数据（键表列），不在明文段内。断言 base64url 字形。
+  expect(secret.length, `${leg}: secret_once 明文段应非空且足长`).toBeGreaterThanOrEqual(32)
+  expect(/^[A-Za-z0-9_-]+$/.test(secret), `${leg}: secret_once 明文段应为 base64url 字形`).toBeTruthy()
   // 掩码先行于一切截图可能（screenshot: only-on-failure）
   await page.evaluate(() => {
     const el = document.querySelector('[data-testid="secret-once-value"]')
