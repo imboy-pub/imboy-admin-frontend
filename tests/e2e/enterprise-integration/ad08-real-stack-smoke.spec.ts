@@ -124,7 +124,7 @@ test('AD08 真实栈联验 smoke（L1 登录 + L2 菜单 + L3 系统页 + L4 创
   console.log(`[AD08] passport=${JSON.stringify(passportResponses.map((p) => ({ url: p.url.split('?')[0].split('/api/adm')[1], status: p.status, body: p.body.slice(0, 120) })))}`)
 })
 
-test('L6 claim 路由联验（GI-24..26 冻结路由=405；GI-27★ 无路由=404）', async ({ request }) => {
+test('L6 claim 路由联验（GI-24..26 冻结路由=405；GI-27★ 无路由=404）', async ({ page, request }) => {
   /**
    * OWNER_CLAIM 翻转门（AD10 路径修正 ✅ + 本腿联验绿）。
    * AD08 复跑轮：栈已重起并含 claim 路由 beam（5d7de9202）——未认证 GET
@@ -133,32 +133,13 @@ test('L6 claim 路由联验（GI-24..26 冻结路由=405；GI-27★ 无路由=40
    * 认证：直接 API 会话（meta→RSA(md5hex)→do_login），不复用 UI 上下文
    * （真实登录链已由 L1 承载；本腿只做路由存在性）。
    */
-  const { webcrypto, createHash } = await import('node:crypto')
-  const account = credentials.account
-  const password = credentials.password
+  // 认证：复用真实 UI 登录链会话（L6 独立浏览器上下文；passport_per_ip
+  // 预算在本窗充足——fresh 栈 + 单次 UI 登录）
+  await loginAsAdmin(page, credentials)
+  const authCookies = await page.context().cookies()
+  const cookieHeader = authCookies.map((c2) => `${c2.name}=${c2.value}`).join('; ')
 
-  const metaRes = await request.fetch('/api/adm/passport/meta')
-  expect(metaRes.status()).toBe(200)
-  const meta = (await metaRes.json()).payload
-  const der = Buffer.from(
-    meta.public_key.replace(/-----[^-]+-----/g, '').replace(/\s+/g, ''),
-    'base64',
-  )
-  const key = await webcrypto.subtle.importKey('spki', der, { name: 'RSA-OAEP', hash: 'SHA-256' }, false, ['encrypt'])
-  const md5hex = createHash('md5').update(password).digest('hex')
-  const enc = await webcrypto.subtle.encrypt({ name: 'RSA-OAEP' }, key, new TextEncoder().encode(md5hex))
-  const loginRes = await request.fetch('/api/adm/passport/do_login', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', cookie: metaRes.headersArray?.filter((h) => h.name.toLowerCase() === 'set-cookie').map((h) => h.value.split(';')[0]).join('; ') || '' },
-    data: { account, pwd: Buffer.from(enc).toString('base64'), captcha: '1234', csrf_token: meta.csrf_token },
-  })
-  expect(loginRes.status()).toBe(200)
-  const cookies = loginRes.headersArray()
-    .filter((h) => h.name.toLowerCase() === 'set-cookie')
-    .map((h) => h.value.split(';')[0])
-    .join('; ')
-
-  const probe = async (url: string) => request.fetch(url, { method: 'GET', headers: { cookie: cookies } })
+  const probe = async (url: string) => request.fetch(url, { method: 'GET', headers: { cookie: cookieHeader } })
 
   const claimProbe = await probe(`/api/adm/enterprise/organizations/${DUMMY_ORG}/owner-claims/claim`)
   expect(claimProbe.status(), 'GI-24 冻结路由应答 405（路由存在）').toBe(405)
