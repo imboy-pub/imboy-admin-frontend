@@ -32,16 +32,16 @@
 | `VITE_ROLE_LIST_ENDPOINT` / `VITE_ROLE_CREATE_ENDPOINT` / `VITE_ROLE_PERMISSION_SAVE_ENDPOINT` / `VITE_ROLE_DISABLE_ENDPOINT` / `VITE_ROLE_DELETE_ENDPOINT` | `src/modules/identity/api/roles.ts` |
 | `VITE_ADMIN_LIST_ENDPOINT` / `VITE_ADMIN_CREATE_ENDPOINT` / `VITE_ADMIN_DISABLE_ENDPOINT` / `VITE_ADMIN_ASSIGN_ROLE_ENDPOINT` | `src/services/api/admins.ts` |
 
-### ⚠️ 已声明但代码未读取（过时项）
+### ⚠️ 已声明但当前代码未消费的兼容项
 
 | 变量 | 状态 |
 |---|---|
-| `VITE_APP_NAME` | 仅存在于 `.env.*` 与 `src/vite-env.d.ts` 类型声明，代码无读取处 |
-| `VITE_FEEDBACK_WORKFLOW_CONFIG_SAVE_URL` | 同上（只有读取端 `..._CONFIG_URL` 被消费） |
+| `VITE_APP_NAME` | 当前只存在于 `.env.*` 与 `src/vite-env.d.ts` 类型声明；未发现运行时代码读取。不要依赖它改变页面标题或品牌展示。 |
+| `VITE_FEEDBACK_WORKFLOW_CONFIG_SAVE_URL` | 当前只存在于 `.env.*` 与类型声明；未发现运行时代码读取。工作流配置读取端使用 `VITE_FEEDBACK_WORKFLOW_CONFIG_URL`，不要配置本变量期待保存请求生效。 |
 
 清理属代码变更，本文档仅如实记录；修改 `.env` 前先确认上表读取处。
 
-> 复核 2026-09-30：全仓 grep 复核，两变量仍无代码读取处（仅 `.env.*`、`src/vite-env.d.ts` 类型声明及文档引用；`VITE_FEEDBACK_WORKFLOW_CONFIG_SAVE_URL` 另见 `docs/api-contracts/feedback_workflow_api_contract.md` 提及，清理时须同步）。
+> 最近复核：以上变量属于声明/配置遗留，不是当前运行时配置合同。若要彻底删除，必须同时检查 `.env.*`、`src/vite-env.d.ts`、其他联调文档和部署模板；本次先明确其未消费状态，不擅自删除可能被外部构建流程引用的键。
 
 ---
 
