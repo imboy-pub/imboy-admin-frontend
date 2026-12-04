@@ -94,6 +94,6 @@ describe('AD05 GI-15 响应投影（白名单 + 回显熔断）', () => {
 
   it('响应白名单键集合恰为 {ok, configuration_version}；接线开关选项暴露 wired=false', () => {
     expect([...displayNameResponseSafeKeys()].sort()).toEqual(['configuration_version', 'ok'])
-    expect(displayNameWiredOption()).toEqual({ wired: false })
+    expect(displayNameWiredOption()).toEqual({ wired: true })
   })
 })

@@ -27,10 +27,29 @@ function org(partial: Partial<OwnerClaimOrgView>): OwnerClaimOrgView {
   }
 }
 
-describe('Owner 认领面板（AD09，BE17 未接线）', () => {
-  it('未接线时诚实标注，不发起任何请求', () => {
-    const get = spyOn(client, 'get').mockRejectedValue(new Error('unwired test'))
-    const post = spyOn(client, 'post').mockRejectedValue(new Error('unwired test'))
+describe('Owner 认领面板（AD09；AD08 终轮接线态）', () => {
+  it('接线后拉取待认领企业列表并渲染证据驱动的操作区（GI-27★ 404 由 mock 供给页面形状）', async () => {
+    const orgRow = {
+      id: '1942412345678901234',
+      name: 'auto-org-001',
+      display_name: '自动创建企业',
+      owner_claim_status: 'pending_claim',
+      owner_id: null,
+      owner_claim_version: 1,
+      directory_owner_marker: { source_system_id: 'oa-gateway', external_user_id: 'emp-1001' },
+      created_at: '2026-12-04T15:00:00+08:00',
+      updated_at: '2026-12-04T15:00:00+08:00',
+    }
+    const get = spyOn(client, 'get').mockImplementation(async (url: string) => {
+      const u = String(url)
+      if (u.includes('/rbac/me')) {
+        return { data: { code: 0, msg: 'ok', payload: { role_id: '1', role_ids: ['1'], permissions: ['enterprise_business:read', 'enterprise_business:write'] } } }
+      }
+      if (u.includes('/organizations')) {
+        return { data: { code: 0, msg: 'ok', payload: { items: [orgRow], total: 1, page: 1, size: 10 } } }
+      }
+      return { data: { code: 0, msg: 'ok', payload: {} } }
+    })
     const cache = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     try {
       const view = render(
@@ -38,16 +57,13 @@ describe('Owner 认领面板（AD09，BE17 未接线）', () => {
           <OwnerClaimPanel />
         </QueryClientProvider>,
       )
-      expect(view.getByTestId('owner-claim-unwired').textContent).toContain('Owner 认领治理面未接线')
-      expect(view.queryByTestId('owner-claim-table')).toBeNull()
-      expect(view.getByTestId('owner-claim-audit-section').textContent).toContain('审计事件查询未接线')
-      expect(get.mock.calls.some(([url]) => String(url).includes('organizations'))).toBe(false)
-      expect(post).not.toHaveBeenCalled()
+      expect(await view.findByTestId('owner-claim-table')).toBeTruthy()
+      expect(view.queryByTestId('owner-claim-unwired')).toBeNull()
+      expect(get.mock.calls.some(([url]) => String(url).includes('/organizations'))).toBe(true)
     } finally {
       cleanup()
       cache.clear()
       get.mockRestore()
-      post.mockRestore()
     }
   })
 })

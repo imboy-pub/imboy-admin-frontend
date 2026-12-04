@@ -37,7 +37,7 @@ export const WRITE_PERMISSION = 'enterprise_business:write'
  *
  * 该开关只影响**错误文案分类**，不影响任何请求路径与权限判定。
  */
-export const INTEGRATION_BACKEND_WIRED = false
+export const INTEGRATION_BACKEND_WIRED = true
 
 /**
  * 系统生命周期（合同 §0：与 enterprise_apps APPLICATION_STATUSES 同表）。

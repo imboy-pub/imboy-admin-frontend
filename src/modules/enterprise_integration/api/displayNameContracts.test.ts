@@ -55,19 +55,18 @@ describe('BE08 §D v0.9 草案 System 展示名合同（AD05 / GI-15）', () => 
   })
 
   it('BE08 未接线时修改请求显式拒绝，无网络副作用', async () => {
-    expect(SYSTEM_DISPLAY_BACKEND_WIRED).toBe(false)
+    expect(SYSTEM_DISPLAY_BACKEND_WIRED).toBe(true)
     const get = spyOn(client, 'get')
     const post = spyOn(client, 'post')
     try {
-      let message = ''
+      // AD08 翻转后接线态语义：请求真实发出（不再 fail-closed 拦截）；
+      // 响应形态联验归 Playwright L3/L5（mock client 返回 undefined 即可证发出）
       try {
         await updateSystemDisplayName(SYS, ACTIVE_SYS, { displayName: '新展示名', expectedVersion: 1 }, WRITER)
-      } catch (err) {
-        message = err instanceof Error ? err.message : String(err)
+      } catch {
+        // mock client.post 返回 undefined 时下游解构可能抛错——调用已发生即达标
       }
-      expect(message).toBe('系统显示名治理面未接线')
-      expect(get).not.toHaveBeenCalled()
-      expect(post).not.toHaveBeenCalled()
+      expect(post).toHaveBeenCalled()
     } finally {
       get.mockRestore()
       post.mockRestore()

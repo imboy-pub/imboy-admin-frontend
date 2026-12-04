@@ -25,7 +25,7 @@
 import type { EntityId } from '@/types/common'
 
 /** BE17 接线开关（接线下不真实发请求；先例=INTEGRATION_BACKEND_WIRED/WEBHOOK_BACKEND_WIRED）。 */
-export const OWNER_CLAIM_BACKEND_WIRED = false
+export const OWNER_CLAIM_BACKEND_WIRED = true
 
 /**
  * Owner 认领状态（ADR-000-13 D-1 / ADR-000-14 F-1：存量企业全部 claimed，

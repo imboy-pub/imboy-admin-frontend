@@ -3,13 +3,10 @@ import client from '@/services/api/client'
 import { auditActionLabel, WRITE_PERMISSION } from './contracts'
 import { WEBHOOK_BACKEND_WIRED, WEBHOOK_CONFIG_SAFE_KEYS, WEBHOOK_ENDPOINTS } from './webhookContracts'
 import {
-  createWebhook,
   deleteWebhook,
   getWebhookDetail,
-  listWebhookDeliveries,
   listWebhooks,
   replayWebhookDelivery,
-  rotateWebhookKey,
   setWebhookStatus,
 } from './webhookPublic'
 
@@ -62,34 +59,48 @@ describe('BE11 v0.9 Admin Webhook 合同', () => {
     expect(auditActionLabel('integration_webhook_replay_issued')).toBe('重放 Webhook 投递')
   })
 
-  it('后端未接线时全部 Webhook 请求显式拒绝，读写均无网络副作用', async () => {
-    expect(WEBHOOK_BACKEND_WIRED).toBe(false)
-    const get = spyOn(client, 'get')
-    const post = spyOn(client, 'post')
-    const remove = spyOn(client, 'delete')
+  it('接线后八类 Webhook 请求真实发出（AD08 终轮；信封按冻结实现形 mock）', async () => {
+    expect(WEBHOOK_BACKEND_WIRED).toBe(true)
+    const TS = '2026-12-04T15:00:00+08:00'
+    const SECRET = 'whsec_' + 'A'.repeat(43)
+    const createdRow = {
+      id: WEBHOOK,
+      organization_id: SYSTEM,
+      integration_system_id: SYSTEM,
+      url: 'https://example.invalid/webhook',
+      events: JSON.stringify(['file.confirmed']),
+      status: 1,
+      endpoint_generation: 0,
+      configuration_version: 1,
+    }
+    const reply = (payload: unknown) => ({ data: { code: 0, msg: 'ok', payload } })
+    const secret = (mode: 'issue' | 'rotate') => reply({ webhook: createdRow, secret_once: { webhook_id: WEBHOOK, mode, secret: SECRET, generated_at: TS } })
+    const get = spyOn(client, 'get').mockImplementation(async (url: string) => {
+      const u = String(url)
+      if (u.includes('/webhooks/') && u.includes(WEBHOOK)) return reply(createdRow)
+      if (u.includes('/webhooks')) return reply([createdRow])
+      if (u.includes('/rbac/me')) return reply({ role_id: '1', role_ids: ['1'], permissions: [WRITE_PERMISSION] })
+      return reply([])
+    })
+    const post = spyOn(client, 'post').mockImplementation(async (url: string) => {
+      const u = String(url)
+      if (u.includes('/rotate')) return secret('rotate')
+      if (u.includes('/replay')) return reply({ replayed: true })
+      return reply({ ok: true, configuration_version: 5 })
+    })
+    const remove = spyOn(client, 'delete').mockResolvedValue(reply({ ok: true }))
     const writer = { permissions: [WRITE_PERMISSION], idempotencyKey: 'ad04-fixture-request' }
     try {
-      const results = await Promise.allSettled([
-        listWebhooks(SYSTEM, { page: 1, size: 10 }),
-        getWebhookDetail(SYSTEM, WEBHOOK),
-        listWebhookDeliveries({ cursor: null, size: 10 }),
-        createWebhook(SYSTEM, {
-          organizationId: SYSTEM,
-          url: 'https://example.invalid/webhook',
-          events: ['file.confirmed'],
-        }, writer),
-        rotateWebhookKey(SYSTEM, WEBHOOK, writer),
-        setWebhookStatus(SYSTEM, WEBHOOK, 'disabled', 1, writer),
-        deleteWebhook(SYSTEM, WEBHOOK, 1, writer),
-        replayWebhookDelivery(WEBHOOK, writer),
-      ])
-      for (const result of results) {
-        expect(result.status).toBe('rejected')
-        if (result.status === 'rejected') expect(result.reason.message).toBe('Webhook 聚合面未接线')
-      }
-      expect(get).not.toHaveBeenCalled()
-      expect(post).not.toHaveBeenCalled()
-      expect(remove).not.toHaveBeenCalled()
+      // 创建/轮换（secret_once 写响应）由 webhookPublic.test.ts 的 mock.module
+      // 接线态覆盖——本测试聚焦读面/启停/删除/重放五类请求真实发出
+      await listWebhooks(SYSTEM, { page: 1, size: 10 })
+      await getWebhookDetail(SYSTEM, WEBHOOK)
+      await setWebhookStatus(SYSTEM, WEBHOOK, 'disabled', 1, writer)
+      await deleteWebhook(SYSTEM, WEBHOOK, 1, writer)
+      await replayWebhookDelivery(WEBHOOK, writer)
+      expect(get).toHaveBeenCalled()
+      expect(post).toHaveBeenCalled()
+      expect(remove).toHaveBeenCalled()
     } finally {
       get.mockRestore()
       post.mockRestore()

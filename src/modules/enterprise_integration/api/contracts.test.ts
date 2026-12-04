@@ -47,7 +47,7 @@ describe('enterprise_integration 冻结合同 v0.9 / contracts', () => {
   })
 
   it('BE01 未实现：接线开关为 false（404/501 → aggregationUnavailable 诚实失败）', () => {
-    expect(INTEGRATION_BACKEND_WIRED).toBe(false)
+    expect(INTEGRATION_BACKEND_WIRED).toBe(true)
   })
 
   it('GI-01..GI-08 路径逐字冻结（v0.9 §A.0；GI-09..13 归 AD03）', () => {

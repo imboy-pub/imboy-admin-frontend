@@ -29,7 +29,7 @@ import type { EntityId } from '@/types/common'
 import { ENTERPRISE_INTEGRATION_BASE } from './contracts'
 
 /** BE08 接线开关（接线下不真实发请求；先例=INTEGRATION/WEBHOOK/OWNER_CLAIM_BACKEND_WIRED）。 */
-export const SYSTEM_DISPLAY_BACKEND_WIRED = false
+export const SYSTEM_DISPLAY_BACKEND_WIRED = true
 
 /** GI-15 审计动作码（BE08 §D 字面量；INT01 终核）。 */
 export const DISPLAY_NAME_AUDIT_ACTION = 'integration_system_display_name_changed'

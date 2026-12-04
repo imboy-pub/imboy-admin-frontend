@@ -6,7 +6,7 @@ import { ENTERPRISE_INTEGRATION_BASE } from './contracts'
 // query、GI-17 列表=裸数组行、行投影=扁平键+整数 status+events 文本串）。
 // GI-22（投递列表）端点实现归 BE15-c1（int01-frozen §④）——本域 WIRED 翻转
 // 待 AD08 真实栈联验绿后执行（INT03 登记项），false 期间诚实失败。
-export const WEBHOOK_BACKEND_WIRED = false
+export const WEBHOOK_BACKEND_WIRED = true
 
 export const WEBHOOK_EVENTS = [
   'message.enterprise.accepted',

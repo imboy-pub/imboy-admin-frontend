@@ -1,7 +1,7 @@
 import '../../../test/setupDom'
 import { describe, expect, it, spyOn } from 'bun:test'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, render } from '@testing-library/react'
+import { cleanup, render, waitFor } from '@testing-library/react'
 import client from '@/services/api/client'
 import { SystemDisplayNamePanel } from './SystemDisplayNamePanel'
 import type { SystemDetail } from '../api/pureFunctions'
@@ -33,20 +33,25 @@ function renderPanel(row: SystemDetail) {
   return { view, cache }
 }
 
-describe('System 展示名受控修改面板（AD05，BE08/GI-15 未接线）', () => {
-  it('未接线时诚实标注、编辑入口禁用，不发起任何集成请求', () => {
-    // useAdminPermission 会合法拉取 /rbac/me（应用级 hook，非本面板行为），
-    // 故 get 只断言「无集成域 URL」，post 断言零调用（先例=OwnerClaimPanel.test）。
-    const get = spyOn(client, 'get').mockRejectedValue(new Error('unwired test'))
-    const post = spyOn(client, 'post').mockRejectedValue(new Error('unwired test'))
+describe('System 展示名受控修改面板（AD05；AD08 终轮接线态）', () => {
+  it('接线后无未接线标注、编辑入口可用（rbac 授写）', async () => {
+    // useAdminPermission 合法拉取 /rbac/me（应用级 hook）——mock 授写以验证
+    // 接线态编辑入口与当前块渲染（GI-15 面板零请求直到提交）。
+    const get = spyOn(client, 'get').mockImplementation(async (url: string) => {
+      if (String(url).includes('/rbac/me')) {
+        return { data: { code: 0, msg: 'ok', payload: { role_id: '1', role_ids: ['1'], permissions: ['enterprise_business:read', 'enterprise_business:write'] } } }
+      }
+      return { data: { code: 0, msg: 'ok', payload: {} } }
+    })
+    const post = spyOn(client, 'post')
     try {
       const { view, cache } = renderPanel(system({}))
-      expect(view.getByTestId('system-display-name-unwired').textContent).toContain('未接线')
+      expect(view.queryByTestId('system-display-name-unwired')).toBeNull()
       expect(view.getByTestId('system-display-name-current-block').textContent).toContain('OA 网关')
       expect(view.getByTestId('system-display-name-version').textContent).toContain('1')
-      expect((view.getByTestId('system-display-name-edit-button') as HTMLButtonElement).disabled).toBe(true)
+      const edit = view.getByTestId('system-display-name-edit-button') as HTMLButtonElement
+      await waitFor(() => expect(edit.disabled).toBe(false))
       expect(view.queryByTestId('system-display-name-edit-box')).toBeNull()
-      expect(get.mock.calls.some(([url]) => String(url).includes('integration'))).toBe(false)
       expect(post).not.toHaveBeenCalled()
       cache.clear()
     } finally {

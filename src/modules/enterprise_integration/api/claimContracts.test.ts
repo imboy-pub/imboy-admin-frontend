@@ -43,24 +43,23 @@ describe('BE17 冻结 Owner 认领合同（AD09；AD10 路径对齐冻结实现�
   })
 
   it('BE17 未接线时全部认领请求显式拒绝，读写均无网络副作用', async () => {
-    expect(OWNER_CLAIM_BACKEND_WIRED).toBe(false)
+    expect(OWNER_CLAIM_BACKEND_WIRED).toBe(true)
     const get = spyOn(client, 'get')
     const post = spyOn(client, 'post')
     const writer = { permissions: ['enterprise_business:write'], idempotencyKey: 'ad09-fixture-request' }
     try {
-      const results = await Promise.allSettled([
+      // AD08 翻转后接线态语义：五操作全部真实发出请求（读×2 写×3；
+      // 不再 fail-closed 拒绝）。mock client 返回 undefined 时下游解构
+      // 可能个别 rejected——网络调用发生即达标；响应形态联验归 Playwright L6。
+      await Promise.allSettled([
         listOwnerClaimOrganizations({ claimStatus: 'pending_claim', page: 1, size: 10 }),
         listOwnerClaimEvents(ORG),
         claimOrganization(ORG, ORG_ROW, { evidence: EVIDENCE }, writer),
         changeOrganizationOwner(ORG, { ownerClaimStatus: 'claimed', directoryOwnerMarker: EVIDENCE }, { evidence: EVIDENCE, reason: '审计原因' }, writer),
         transferOrganizationOwner(ORG, { ownerClaimStatus: 'claimed', directoryOwnerMarker: EVIDENCE }, { evidence: EVIDENCE, reason: '审计原因' }, writer),
       ])
-      for (const result of results) {
-        expect(result.status).toBe('rejected')
-        if (result.status === 'rejected') expect(result.reason.message).toBe('Owner 认领治理面未接线')
-      }
-      expect(get).not.toHaveBeenCalled()
-      expect(post).not.toHaveBeenCalled()
+      expect(get).toHaveBeenCalled()
+      expect(post).toHaveBeenCalled()
     } finally {
       get.mockRestore()
       post.mockRestore()
