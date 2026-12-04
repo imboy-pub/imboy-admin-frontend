@@ -574,7 +574,8 @@ export function classifyIntegrationFailure(err: unknown, options: { wired?: bool
   const msg = `${toStr(apiErr.msg)} ${toStr(apiErr.message)}`.toLowerCase()
   if (code === 401) return 'unauthenticated'
   if (code === 403) {
-    // INT03 对照补齐：403 语义细分（稳定码 marker 优先于 RBAC 文案）
+    // INT03 对照补齐：403 语义细分（稳定码 marker 优先于 RBAC 文案）。
+    // security_gate_closed 冻结落点=503（AD10 更正），此处 403 marker 为防御性保留。
     if (BINDING_STATE_MARKERS.some((marker) => msg.includes(marker))) return 'bindingState'
     if (SOURCE_DISABLED_MARKERS.some((marker) => msg.includes(marker))) return 'sourceDisabled'
     if (SECURITY_GATE_MARKERS.some((marker) => msg.includes(marker))) return 'securityGate'
@@ -583,6 +584,9 @@ export function classifyIntegrationFailure(err: unknown, options: { wired?: bool
   // BE01 未接线期间（wired=false），404 与 501 都归「聚合面未接线」诚实失败
   if (code === 404) return wired ? 'notFound' : 'aggregationUnavailable'
   if (code === 501) return 'aggregationUnavailable'
+  // AD10（N-1 备注经 Q1 确认）：security_gate_closed 冻结落点=503
+  // （backend enterprise_internal_error.erl:67），非 403——503 分支先于 5xx 兜底
+  if (code === 503 && SECURITY_GATE_MARKERS.some((marker) => msg.includes(marker))) return 'securityGate'
   if (code === 409) {
     if (CAS_MARKERS.some((marker) => msg.includes(marker))) return 'versionConflict'
     if (IDEMPOTENCY_MARKERS.some((marker) => msg.includes(marker))) return 'idempotencyConflict'

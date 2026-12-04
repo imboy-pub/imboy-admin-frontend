@@ -17,18 +17,18 @@ const ORG_ROW = {
   directoryOwnerMarker: { sourceSystemId: 'oa-gateway', externalUserId: 'emp-1001' },
 }
 
-describe('BE17 v0.9 草案 Owner 认领合同（AD09）', () => {
-  it('GI-24/25/26 端点路径逐字冻结（ADR-000-14 F-4 草案号）', () => {
-    expect(OWNER_CLAIM_ENDPOINTS.claim(ORG)).toBe(`/enterprise/integration/organizations/${ORG}/claim`)
-    expect(OWNER_CLAIM_ENDPOINTS.ownerChange(ORG)).toBe(`/enterprise/integration/organizations/${ORG}/owner-change`)
-    expect(OWNER_CLAIM_ENDPOINTS.ownerTransfer(ORG)).toBe(`/enterprise/integration/organizations/${ORG}/owner-transfer`)
+describe('BE17 冻结 Owner 认领合同（AD09；AD10 路径对齐冻结实现）', () => {
+  it('GI-24/25/26 端点路径逐字冻结（INT01 FROZEN + AD10 对照 backend 冻结实现：/owner-claims/{claim,change,transfer}，无 integration 前缀）', () => {
+    expect(OWNER_CLAIM_ENDPOINTS.claim(ORG)).toBe(`/enterprise/organizations/${ORG}/owner-claims/claim`)
+    expect(OWNER_CLAIM_ENDPOINTS.ownerChange(ORG)).toBe(`/enterprise/organizations/${ORG}/owner-claims/change`)
+    expect(OWNER_CLAIM_ENDPOINTS.ownerTransfer(ORG)).toBe(`/enterprise/organizations/${ORG}/owner-claims/transfer`)
   })
 
-  it('GI-27/28★ 草案端点：列表按 owner_claim_status 过滤、审计事件挂企业', () => {
+  it('GI-27/28★ 草案端点：列表按 owner_claim_status 过滤、审计事件挂企业（backend 无路由，诚实未接线）', () => {
     expect(OWNER_CLAIM_ENDPOINTS.organizations({ claimStatus: 'pending_claim', page: 1, size: 10 }))
-      .toBe('/enterprise/integration/organizations?owner_claim_status=pending_claim&page=1&size=10')
-    expect(OWNER_CLAIM_ENDPOINTS.organizations({})).toBe('/enterprise/integration/organizations')
-    expect(OWNER_CLAIM_ENDPOINTS.events(ORG)).toBe(`/enterprise/integration/organizations/${ORG}/owner-claim-events`)
+      .toBe('/enterprise/organizations?owner_claim_status=pending_claim&page=1&size=10')
+    expect(OWNER_CLAIM_ENDPOINTS.organizations({})).toBe('/enterprise/organizations')
+    expect(OWNER_CLAIM_ENDPOINTS.events(ORG)).toBe(`/enterprise/organizations/${ORG}/owner-claim-events`)
   })
 
   it('企业读面投影白名单不含 secret/payload 家族键', () => {

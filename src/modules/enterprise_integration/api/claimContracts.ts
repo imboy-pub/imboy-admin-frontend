@@ -1,11 +1,10 @@
 /**
  * Owner 认领治理面（策略 A / ADR-000-13 + ADR-000-14 F-4）— 草案合同。
  *
- * 合同版本：**BE17 v0.9 → INT01 FROZEN 编号**（int01-frozen.md F-11：GI-24 认领 /
- * GI-25 变更 / GI-26 转移 转正式冻结号；GI-27/28★ 仍未获编号）。⚠️ 后端实现
- * 状态（INT03 对照）：adm_enterprise_integration_handler 无 organizations/
- * claim 分发动作——BE17 认领面未实现，本域保持 OWNER_CLAIM_BACKEND_WIRED=false
- * 诚实未接线（INT03 登记：实现归属=BE17 后续）。
+ * 合同版本：**BE17 v0.9 → INT01 FROZEN 编号（GI-24/25/26）**；backend 已实现于
+ * **独立治理面 handler**（`adm_enterprise_owner_claim_handler` + imboy_router
+ * `enterprise_owner_claim_routes/0`，INT04 冻结衍生）——AD10 卡路径对齐该冻结
+ * 实现。GI-27/28★ 仍未获编号且 backend 无对应路由。
  *
  * 产品语义（PRD §3.13 / ADR-000-13 属主 8 条）：
  *  - 企业所有权（owner claim）与来源绑定（source binding）是**两个独立关系**；
@@ -17,11 +16,12 @@
  *    审计原因，**禁止裸 owner_id 输入**——结构层面由 `assertNoBareOwnerRewrite`
  *    熔断兜底）；全部动作留审计（operator、时间、前后 owner、证据类型）。
  *
- * ⚠️ 后端状态：BE17 未接线。`OWNER_CLAIM_BACKEND_WIRED = false` 期间一切
- * 404/501 归类为 `aggregationUnavailable`，页面诚实失败，不伪造任何数据。
- * 与 INT01/INT03 的差异点登记见 RESULTS/G3DISPATCH/ad09-contract-delta.md。
+ * ⚠️ 后端状态：BE17 端点已实现（见头注），但 Admin 面尚未经真实栈联验。
+ * `OWNER_CLAIM_BACKEND_WIRED = false` 期间一切 404/501 归类为
+ * `aggregationUnavailable`，页面诚实失败，不伪造任何数据。
+ * **翻转条件（INT03 登记，AD10 更正）= 路径修正（AD10 本卡）+ AD08 真实栈
+ * 联验绿**——本卡只修路径，开关不翻。
  */
-import { ENTERPRISE_INTEGRATION_BASE } from './contracts'
 import type { EntityId } from '@/types/common'
 
 /** BE17 接线开关（接线下不真实发请求；先例=INTEGRATION_BACKEND_WIRED/WEBHOOK_BACKEND_WIRED）。 */
@@ -106,32 +106,40 @@ function query(params: Record<string, QueryValue>): string {
   return parts.length > 0 ? `?${parts.join('&')}` : ''
 }
 
+/** BE17 冻结治理面路径族（INT03 receipt AD10 更正：**无 integration 前缀**——
+ * backend imboy_router.erl `enterprise_owner_claim_routes/0` 逐字：
+ * `/api/adm/enterprise/organizations/:organization_id/owner-claims/...`）。 */
+const OWNER_CLAIM_BASE = '/enterprise/organizations'
+
 function organizationPath(organizationId: EntityId): string {
   const id = typeof organizationId === 'string' ? organizationId.trim() : ''
   if (id.length === 0) throw new Error('缺少必填 ID：organization_id')
-  return `${ENTERPRISE_INTEGRATION_BASE}/organizations/${encodeURIComponent(id)}`
+  return `${OWNER_CLAIM_BASE}/${encodeURIComponent(id)}`
 }
 
 /**
- * 草案端点表（单测逐条断言字符串，防路径漂移）。
- * GI-24/25/26 号来自 ADR-000-14 F-4；GI-27/28★ 为本卡申请的草案号
- * （INT01 未分配，冲突时以 INT01 冻结为准 → 见 contract delta 文档）。
+ * 端点表（单测逐条断言字符串，防路径漂移）。
+ * GI-24/25/26 = INT01 FROZEN 且 backend 已实现（imboy_router :2300-2308 +
+ * adm_enterprise_owner_claim_handler POST-only）——**词序照 backend**：
+ * 尾段为 `claim`/`change`/`transfer`，均挂 `/owner-claims` 段。
+ * GI-27/28★ 仍未获编号且 backend 无对应路由（本表路径为同族推测，
+ * OWNER_CLAIM_BACKEND_WIRED=false 期间不发请求）。
  */
 export const OWNER_CLAIM_ENDPOINTS = {
-  /** GI-27★ 草案：企业列表（按 owner_claim_status 过滤；D-8 管理面可见性） */
+  /** GI-27★ 草案（backend 无路由）：企业列表（按 owner_claim_status 过滤） */
   organizations: (params: { claimStatus?: OwnerClaimStatus; page?: number; size?: number; q?: string } = {}) =>
-    `${ENTERPRISE_INTEGRATION_BASE}/organizations${query({
+    `${OWNER_CLAIM_BASE}${query({
       owner_claim_status: params.claimStatus,
       page: params.page,
       size: params.size,
       q: params.q,
     })}`,
-  /** GI-24 认领（F-4；证据=目录 owner 标记；无标记 fail-closed） */
-  claim: (organizationId: EntityId) => `${organizationPath(organizationId)}/claim`,
-  /** GI-25 变更（F-4；已认领企业；证据驱动 + 审计原因） */
-  ownerChange: (organizationId: EntityId) => `${organizationPath(organizationId)}/owner-change`,
-  /** GI-26 转移（F-4；已认领企业；证据驱动 + 审计原因） */
-  ownerTransfer: (organizationId: EntityId) => `${organizationPath(organizationId)}/owner-transfer`,
-  /** GI-28★ 草案：认领审计事件（F-4：全部认领/变更/转移产生审计事件） */
+  /** GI-24 认领（FROZEN；证据=目录 owner 标记；无标记 fail-closed） */
+  claim: (organizationId: EntityId) => `${organizationPath(organizationId)}/owner-claims/claim`,
+  /** GI-25 变更（FROZEN；已认领企业；证据驱动 + 审计原因；词序=change） */
+  ownerChange: (organizationId: EntityId) => `${organizationPath(organizationId)}/owner-claims/change`,
+  /** GI-26 转移（FROZEN；已认领企业；证据驱动 + 审计原因；词序=transfer） */
+  ownerTransfer: (organizationId: EntityId) => `${organizationPath(organizationId)}/owner-claims/transfer`,
+  /** GI-28★ 草案（backend 无路由）：认领审计事件 */
   events: (organizationId: EntityId) => `${organizationPath(organizationId)}/owner-claim-events`,
 } as const

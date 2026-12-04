@@ -326,8 +326,12 @@ describe('失败分类（404/501 → aggregationUnavailable）', () => {
     expect(classifyIntegrationFailure({ code: 403, msg: 'integration_system_disabled' })).toBe('sourceDisabled')
     expect(classifyIntegrationFailure({ code: 403, msg: 'organization_disabled' })).toBe('sourceDisabled')
     expect(classifyIntegrationFailure({ code: 403, msg: 'application_disabled' })).toBe('sourceDisabled')
-    // 安全门（ADR-07；manifest security_gate_closed）
+    // 安全门（ADR-07；AD10 更正：冻结落点=503，enterprise_internal_error.erl:67）
+    expect(classifyIntegrationFailure({ code: 503, msg: 'security_gate_closed' })).toBe('securityGate')
+    // 403 marker 分支为防御性保留（冻结实现不产生该形态）
     expect(classifyIntegrationFailure({ code: 403, msg: 'security_gate_closed' })).toBe('securityGate')
+    // 503 无 marker 仍归 serverError 兜底
+    expect(classifyIntegrationFailure({ code: 503 })).toBe('serverError')
     // 幂等冲突（manifest idempotency_conflict；409 非 CAS marker 优先级次于 CAS）
     expect(classifyIntegrationFailure({ code: 409, msg: 'idempotency_conflict' })).toBe('idempotencyConflict')
     expect(classifyIntegrationFailure({ code: 409, msg: 'resource_conflict' })).toBe('conflict')
