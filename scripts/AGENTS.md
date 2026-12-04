@@ -6,6 +6,7 @@
 
 - `scripts/`：被开发者、CI 或运维人员直接调用的工具入口。
 - `scripts/test/`：脚本自身的单元/回归测试，不放业务 E2E。
+- 当前仍有 `scripts/test_*.py` 和 `scripts/*.test.ts` 位于根目录，并被既有 Python/Bun 测试发现规则使用；不要在本轮仅为目录整洁而移动。若后续迁入 `scripts/test/`，必须先更新并验证 Python unittest、Bun test、CI workflow 和所有直接路径引用。
 - `tests/e2e/`：浏览器和真实业务流程验收。
 - `package.json`：常用开发、构建、检查和测试命令的权威入口。
 
