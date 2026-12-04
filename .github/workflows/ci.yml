@@ -226,7 +226,10 @@ jobs:
       - name: Check Admin scripts layout
         run: python3 scripts/check_script_layout.py
 
-      - name: Test Admin scripts layout guard\n        run: python3 -B -m unittest discover -s scripts/test -p 'test_script_layout.py' -v\n\n      - name: Test Admin runtime configuration
+      - name: Test Admin scripts layout guard
+        run: python3 -B -m unittest discover -s scripts/test -p 'test_script_layout.py' -v
+
+      - name: Test Admin runtime configuration
         run: python3 -B -m unittest discover -s scripts -p 'test_admin_entrypoint.py' -v
 
       - name: Set up Docker Buildx
