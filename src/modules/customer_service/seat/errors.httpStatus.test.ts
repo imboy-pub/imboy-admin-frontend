@@ -2,6 +2,23 @@ import { describe, expect, it } from 'bun:test'
 import { classifySeatError, SeatApiError } from './errors'
 import { SeatApiClient } from './seatApiClient'
 
+describe('Seat HTTP backpressure status', () => {
+  for (const status of [429, 503]) {
+    for (const code of [0, 1, 5201]) {
+      it(`keeps HTTP ${status} authoritative over envelope ${code}`, async () => {
+        const client = new SeatApiClient({ fetchImpl: async () => new Response(
+          JSON.stringify({ code, msg: 'temporarily unavailable', payload: {} }), { status },
+        ) })
+        const error = await client.request('/cs/me/seat-contexts').catch((failure: unknown) => failure)
+        expect(error).toBeInstanceOf(SeatApiError)
+        expect((error as SeatApiError).kind).toBe(status === 429 ? 'rate_limited' : 'server')
+        expect((error as SeatApiError).status).toBe(status)
+        expect((error as SeatApiError).code).toBe(code)
+      })
+    }
+  }
+})
+
 describe('Seat HTTP authentication status', () => {
   for (const status of [401, 403]) {
     for (const code of [706, 0, 5201]) {

@@ -1,6 +1,7 @@
 import { Fragment, useState, useEffect, useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
+import { shouldRetryQuery } from '@/lib/apiResilience'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Users, MessageSquare, UsersRound, Activity, ShieldOff, UserCheck, BarChart3, TrendingUp, RefreshCw, Clock, ArrowDownToLine, Receipt, FileText, CreditCard } from 'lucide-react'
@@ -70,7 +71,7 @@ function SystemStatusPanel({ panelStats }: { panelStats: OverviewStats | undefin
     queryFn: getSystemHealthStats,
     staleTime: 30_000,
     refetchInterval: 60_000,
-    retry: 1,
+    retry: shouldRetryQuery,
   })
 
   const unknown = { color: 'bg-muted-foreground/40', text: '状态未知' }
