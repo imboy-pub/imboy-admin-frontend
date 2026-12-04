@@ -206,7 +206,7 @@ export class WidgetApiClient {
   }
 
   // -------------------------------------------------------------------------
-  // FE-W01：附件面（presign → 裸 PUT → confirm → 消息 asset_ids；下载走代理）
+  // FE-W01：附件面（presign → 裸 PUT → confirm → 消息 asset_ids；下载走 S3 direct GET + 失效重签）
   // -------------------------------------------------------------------------
 
   /** POST /sessions/:id/assets/presign（operation=status|renew）：V3-C04 direct
