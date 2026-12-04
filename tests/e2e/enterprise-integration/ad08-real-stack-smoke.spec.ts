@@ -61,12 +61,21 @@ test('AD08 真实栈联验 smoke（L1 登录 + L2 菜单 + L3 系统页 + L4 创
   test.setTimeout(300_000) // 栈 api_per_ip=60/min：限流窗等待需要放宽测试时限
   await page.goto('/enterprise/integration-systems')
   await expect(page).toHaveURL(/integration-systems/)
-  // 权限门瞬态竞态自愈：出现「重新校验权限」按钮时点击重试
+  // 权限门瞬态竞态自愈：权限校验端点同受 per-IP 60/min 滑动窗约束——
+  // 登录后 dashboard 突发会把校验请求打成 429 → 门挂「暂时无法校验访问
+  // 权限」。单次点击 + 10s expect 在窗满时不稳（W8 第三轮实证：前两轮
+  // 擦线过、第三轮红），改有界轮询：门在 → 点重试 → 等 15s 让窗滑动，
+  // 最多四轮（与下方 listRetry 自愈同据）。
   const retryPermission = page.getByRole('button', { name: '重新校验权限' })
-  if (await retryPermission.isVisible().catch(() => false)) {
-    await retryPermission.click()
+  const pageHeading = page.getByRole('heading', { name: '系统集成接入' })
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    if (await pageHeading.isVisible().catch(() => false)) break
+    if (await retryPermission.isVisible().catch(() => false)) {
+      await retryPermission.click()
+    }
+    await page.waitForTimeout(15_000)
   }
-  await expect(page.getByRole('heading', { name: '系统集成接入' })).toBeVisible()
+  await expect(pageHeading).toBeVisible()
   // 栈 api_per_ip=60/min（sys.quality.sandbox.config:58）：重复联验会触 429——
   // 出现「重试」按钮时等待限流窗（30s/轮）再点击自愈（最多四轮）
   const listRetry = page.getByRole('button', { name: '重试' })
