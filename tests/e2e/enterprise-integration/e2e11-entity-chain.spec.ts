@@ -30,8 +30,12 @@ const credentials = requireAdminCredentials('super')
 
 type LegResult = { leg: string; verdict: 'PASS' | 'FAIL' | 'SKIP'; note: string }
 
-/** 一次性面板捕获：读明文（内存）→ 断言前缀 → 立即 DOM 掩码（防截图泄漏）。 */
-async function captureSecretOnce(page: Page, leg: string, timeoutMs = 20_000): Promise<string> {
+/** 一次性面板捕获：读明文（内存）→ 断言前缀 → 立即 DOM 掩码（防截图泄漏）→ 销毁。 */
+async function captureSecretOnce(
+  page: Page,
+  leg: string,
+  timeoutMs = 20_000
+): Promise<{ secret: string; tombstoneVisible: boolean }> {
   const value = page.getByTestId('secret-once-value')
   await expect(value).toBeVisible({ timeout: timeoutMs })
   const secret = (await value.textContent())?.trim() ?? ''
@@ -42,8 +46,14 @@ async function captureSecretOnce(page: Page, leg: string, timeoutMs = 20_000): P
     if (el) el.textContent = 'ibs_***MASKED-BY-E2E11***'
   })
   await page.getByTestId('secret-once-dismiss').click()
-  await expect(page.getByTestId('secret-once-tombstone')).toBeVisible()
-  return secret
+  // 消亡硬断言=明文消失；墓碑可见性随父组件策略（AccessKeyPanel onDismissed 卸载
+  // vs AD11 reveal 流保持挂载墓碑）——两态均合规，由调用方按腿断言
+  await expect(page.getByTestId('secret-once-value')).toHaveCount(0)
+  const tombstoneVisible = await page
+    .getByTestId('secret-once-tombstone')
+    .isVisible()
+    .catch(() => false)
+  return { secret, tombstoneVisible }
 }
 
 async function openSystemsPage(page: Page): Promise<void> {
@@ -198,8 +208,12 @@ test('E2E11 实体链（S2 登录 → S3 创建 → S4 detail → S5 轮换 → 
         await page.goto(`/enterprise/integration-systems/${systemId}?reveal=${systemId}`)
         await page.waitForTimeout(2_000)
       }
-      await captureSecretOnce(page, 'S3b', 8_000)
-      record('S3b_secret_once', 'PASS', '创建流一次性面板捕获+掩码+墓碑 ok')
+      const captured = await captureSecretOnce(page, 'S3b', 8_000)
+      expect(
+        captured.tombstoneVisible,
+        'S3b: AD11 reveal 流销毁后应保持挂载展示墓碑（tombstone 语义）'
+      ).toBeTruthy()
+      record('S3b_secret_once', 'PASS', '创建流一次性面板捕获+掩码+销毁后墓碑 ok（AD11 reveal 消费）')
     } catch (err) {
       record(
         'S3b_secret_once',
