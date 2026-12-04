@@ -5,9 +5,7 @@ import { classifyIntegrationFailure } from './pureFunctions'
 import { assertNoPayloadFields, assertNoSecretFields, collectStringValues } from './guards'
 import {
   DELIVERY_STATUSES,
-  WEBHOOK_CONFIG_SAFE_KEYS,
   WEBHOOK_EVENTS,
-  WEBHOOK_STATUSES,
   type DeliveryStatus,
   type WebhookEvent,
   type WebhookSourceKind,
@@ -111,31 +109,82 @@ export function guardWebhookRead(payload: unknown, fingerprints: ReadonlySet<str
   }
 }
 
-export function toWebhookView(raw: unknown): WebhookView {
-  const webhook = requireRecord(raw)
-  exactKeys(webhook, WEBHOOK_CONFIG_SAFE_KEYS)
-  if (webhook.source_kind !== 'integration_system') fail()
-  const system = requireRecord(webhook.system)
-  exactKeys(system, ['id', 'name', 'display_name'])
-  return {
-    id: requireWebhookId(webhook.id),
-    systemId: requireWebhookId(system.id),
-    systemDisplayName: expectString(system.display_name),
-    organizationId: requireWebhookId(webhook.organization_id),
-    url: requireEndpointUrl(expectString(webhook.url)),
-    events: expectArray(webhook.events).map((event) => expectMember(event, WEBHOOK_EVENTS)),
-    status: expectMember(webhook.status, WEBHOOK_STATUSES),
-    endpointGeneration: expectInteger(webhook.endpoint_generation, 1),
-    lastRotatedAt: nullable(webhook.last_rotated_at, expectString),
-    createdAt: expectString(webhook.created_at),
-    updatedAt: expectString(webhook.updated_at),
-    version: expectInteger(webhook.configuration_version, 1),
+/**
+ * GI-17 列表（INT03 对照修正：backend 返回**裸数组**扁平行，无 {items,total}；
+ * 软删行（deleted_at 非 null）不渲染；total 不可得 → 合成 items.length，
+ * 后端为 offset 分页无计数——翻页呈现以此为准（诚实降级，登记于 INT03 收据）。
+ * 亦兼容 {items,total} 记录形（前向兼容 INT01 冻结后可能的封装）。
+ */
+export function toWebhookPage(raw: unknown) {
+  if (Array.isArray(raw)) {
+    const items = raw
+      .filter((row) => !(row !== null && typeof row === 'object' && (row as Payload).deleted_at !== null && (row as Payload).deleted_at !== undefined))
+      .map(toWebhookView)
+    return { items, total: items.length }
   }
+  const page = requireRecord(raw)
+  const items = expectArray(page.items).map(toWebhookView)
+  return { items, total: expectInteger(page.total) }
 }
 
-export function toWebhookPage(raw: unknown) {
-  const page = requireRecord(raw)
-  return { items: expectArray(page.items).map(toWebhookView), total: expectInteger(page.total) }
+/**
+ * events 归一（INT03 对照修正）：冻结行携带文本串——JSON 串（创建/轮换腿，
+ * jsone:encode）或 PG 数组字面量（列表/详情腿，::text）；数组直通。
+ */
+export function toWebhookEvents(raw: unknown): readonly WebhookEvent[] {
+  if (Array.isArray(raw)) return raw.map((event) => expectMember(event, WEBHOOK_EVENTS))
+  const text = expectString(raw)
+  if (text.startsWith('[')) {
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(text)
+    } catch {
+      return fail()
+    }
+    if (!Array.isArray(parsed)) return fail()
+    return parsed.map((event) => expectMember(event, WEBHOOK_EVENTS))
+  }
+  return text
+    .replace(/^\{/, '')
+    .replace(/\}$/, '')
+    .split(',')
+    .map((entry) => entry.trim().replace(/^"(.*)"$/, '$1'))
+    .filter((entry) => entry.length > 0)
+    .map((event) => expectMember(event, WEBHOOK_EVENTS))
+}
+
+/** status 归一（INT03 对照修正）：冻结行=整数 1|0；字符串形式前向兼容。 */
+export function toWebhookStatus(raw: unknown): WebhookStatus {
+  if (raw === 1 || raw === 'enabled') return 'enabled'
+  if (raw === 0 || raw === 'disabled') return 'disabled'
+  return fail()
+}
+
+/**
+ * 冻结行投影（INT03 对照修正：backend 扁平行——`integration_system_id` +
+ * `system_display_name`，无 `system` 包裹、无 `source_kind`；必选核心键 8，
+ * 可选行键（列表/详情）按在即取；软删行在 toWebhookPage 过滤）。
+ */
+export function toWebhookView(raw: unknown): WebhookView {
+  if (Array.isArray(raw)) return fail()
+  const row = requireRecord(raw)
+  for (const key of ['id', 'organization_id', 'integration_system_id', 'url', 'events', 'status', 'endpoint_generation', 'configuration_version'] as const) {
+    if (!(key in row)) fail()
+  }
+  return {
+    id: requireWebhookId(row.id),
+    systemId: requireWebhookId(row.integration_system_id),
+    systemDisplayName: row.system_display_name === undefined ? '' : expectString(row.system_display_name),
+    organizationId: requireWebhookId(row.organization_id),
+    url: requireEndpointUrl(expectString(row.url)),
+    events: toWebhookEvents(row.events),
+    status: toWebhookStatus(row.status),
+    endpointGeneration: expectInteger(row.endpoint_generation, 0),
+    lastRotatedAt: row.last_rotated_at === undefined || row.last_rotated_at === null ? null : expectString(row.last_rotated_at),
+    createdAt: row.created_at === undefined ? '' : expectString(row.created_at),
+    updatedAt: row.updated_at === undefined ? '' : expectString(row.updated_at),
+    version: expectInteger(row.configuration_version, 1),
+  }
 }
 
 function toDelivery(raw: unknown): WebhookDelivery {

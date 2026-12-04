@@ -148,9 +148,11 @@ export async function deleteWebhook(
   systemId: EntityId, webhookId: EntityId, expectedVersion: number, options: MutateOptions,
 ) {
   prepareWrite(options, 'delete_integration_webhook')
+  // INT03 对照修正：GI-21 软删 CAS 的 expected_version 走 **query 参数**
+  // （backend webhook_config_item_action DELETE 从 parse_qs 取，缺失即 400）
   const response = await client.delete<ApiResponse<unknown>>(
     WEBHOOK_ENDPOINTS.remove(requireWebhookId(systemId), requireWebhookId(webhookId)),
-    { data: { expected_version: webhookVersion(expectedVersion) } },
+    { params: { expected_version: webhookVersion(expectedVersion) } },
   )
   if (requireRecord(readPayload(response.data, 'Webhook 删除')).ok !== true) {
     throw new Error('Webhook 删除未确认')

@@ -18,19 +18,22 @@ const NO_FINGERPRINTS = new Set<string>()
 const SECRET = 'whsec_' + 'A'.repeat(43)
 const TS = '2026-12-03T17:10:00+08:00'
 
+// INT03 对照：冻结实现行形（backend find_by_id_tx 扁平行，events=PG 数组字面量文本，
+// status=整数 1|0，软删列在行；无 system 包裹/source_kind）
 const webhook = {
   id: WEBHOOK,
-  system: { id: SYSTEM, name: 'source-01', display_name: '来源系统' },
   organization_id: ORGANIZATION,
-  source_kind: 'integration_system',
+  integration_system_id: SYSTEM,
   url: 'https://example.invalid/webhook?region=cn',
-  events: ['file.confirmed'],
-  status: 'enabled',
+  events: '{"file.confirmed"}',
+  status: 1,
   endpoint_generation: 1,
   last_rotated_at: null,
+  deleted_at: null,
   created_at: TS,
   updated_at: TS,
   configuration_version: 2,
+  system_display_name: '来源系统',
 }
 
 const delivery = {
@@ -47,14 +50,19 @@ const delivery = {
 }
 
 describe('Webhook 配置与投递投影', () => {
-  it('验证来源域及配置版本，并完整保留 64 位 ID', () => {
+  it('验证来源域及配置版本，并完整保留 64 位 ID（INT03 冻结行形）', () => {
     const view = toWebhookView(webhook)
     expect(view.id).toBe(WEBHOOK)
     expect(view.organizationId).toBe(ORGANIZATION)
     expect(view.systemId).toBe(SYSTEM)
     expect(view.version).toBe(2)
-    expect(() => toWebhookView({ ...webhook, source_kind: 'application' })).toThrow()
+    expect(view.status).toBe('enabled')
+    expect([...view.events]).toEqual(['file.confirmed'])
+    expect(view.systemDisplayName).toBe('来源系统')
+    expect(() => toWebhookView({ ...webhook, integration_system_id: null })).toThrow()
     expect(() => toWebhookView({ ...webhook, configuration_version: null })).toThrow()
+    expect(() => toWebhookView({ ...webhook, status: 2 })).toThrow()
+    expect(() => toWebhookView({ ...webhook, events: '{"not.in.whitelist"}' })).toThrow()
     expect(() => requireWebhookId(Number.MAX_SAFE_INTEGER + 1)).toThrow()
     expect(() => webhookVersion(0)).toThrow()
   })

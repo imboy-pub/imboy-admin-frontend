@@ -503,8 +503,12 @@ type IntegrationFailureKind =
   | 'aggregationUnavailable' // 404/501 —— GI 聚合面未接线（BE01 未实现）
   | 'unauthenticated' // 401
   | 'forbidden' // 403 —— RBAC 拒绝
+  | 'bindingState' // 403 + 绑定状态族（binding_disabled/binding_expired/owner_confirmation_required/org_not_bound）
+  | 'sourceDisabled' // 403 + 来源停用族（application/integration_system/organization_disabled）
+  | 'securityGate' // 403 + security_gate_closed（ADR-07 门）
   | 'notFound' // 404 且已接线（资源不存在）
   | 'versionConflict' // 409 + CAS 语义
+  | 'idempotencyConflict' // 409 + idempotency_conflict（幂等键冲突）
   | 'conflict' // 409 其它
   | 'validation' // 400/422
   | 'rateLimited' // 429
@@ -533,6 +537,11 @@ function errorCodeOf(err: ApiErrorLike): number {
 
 const CAS_MARKERS = ['stale_version', 'cas_mismatch', 'version_conflict', 'expected_version', 'conflict_stale']
 const NETWORK_MARKERS = ['network', 'timeout', 'failed to fetch', 'load failed', 'econnrefused', 'etimedout']
+// INT03 对照补齐（stable_error_codes 16 码 + 冻结 adm 错误面映射的分类补全）：
+const BINDING_STATE_MARKERS = ['binding_disabled', 'binding_expired', 'owner_confirmation_required', 'org_not_bound']
+const SOURCE_DISABLED_MARKERS = ['application_disabled', 'integration_system_disabled', 'organization_disabled']
+const SECURITY_GATE_MARKERS = ['security_gate_closed']
+const IDEMPOTENCY_MARKERS = ['idempotency_conflict']
 
 function isNetworkError(err: unknown): boolean {
   if (err instanceof TypeError) return true
@@ -564,12 +573,20 @@ export function classifyIntegrationFailure(err: unknown, options: { wired?: bool
   const code = errorCodeOf(apiErr)
   const msg = `${toStr(apiErr.msg)} ${toStr(apiErr.message)}`.toLowerCase()
   if (code === 401) return 'unauthenticated'
-  if (code === 403) return 'forbidden'
+  if (code === 403) {
+    // INT03 对照补齐：403 语义细分（稳定码 marker 优先于 RBAC 文案）
+    if (BINDING_STATE_MARKERS.some((marker) => msg.includes(marker))) return 'bindingState'
+    if (SOURCE_DISABLED_MARKERS.some((marker) => msg.includes(marker))) return 'sourceDisabled'
+    if (SECURITY_GATE_MARKERS.some((marker) => msg.includes(marker))) return 'securityGate'
+    return 'forbidden'
+  }
   // BE01 未接线期间（wired=false），404 与 501 都归「聚合面未接线」诚实失败
   if (code === 404) return wired ? 'notFound' : 'aggregationUnavailable'
   if (code === 501) return 'aggregationUnavailable'
   if (code === 409) {
-    return CAS_MARKERS.some((marker) => msg.includes(marker)) ? 'versionConflict' : 'conflict'
+    if (CAS_MARKERS.some((marker) => msg.includes(marker))) return 'versionConflict'
+    if (IDEMPOTENCY_MARKERS.some((marker) => msg.includes(marker))) return 'idempotencyConflict'
+    return 'conflict'
   }
   if (code === 400 || code === 422) return 'validation'
   if (code === 429) return 'rateLimited'
@@ -588,12 +605,20 @@ export function integrationFailureMessage(kind: IntegrationFailureKind): string 
       return '登录状态已失效，请重新登录'
     case 'forbidden':
       return '缺少 enterprise_business:read / enterprise_business:write 权限（RBAC 拒绝）'
+    case 'bindingState':
+      return '来源绑定状态不允许此操作（disabled/expired/待 Owner 确认）：请先完成绑定确认或有效期续期'
+    case 'sourceDisabled':
+      return '来源系统或组织已停用（disabled）：请联系平台管理员启用后再操作'
+    case 'securityGate':
+      return '安全门关闭（security_gate_closed）：目标会话不满足安全前置条件，操作被拒绝'
     case 'notFound':
       return '资源不存在'
     case 'versionConflict':
       return '版本已过期（expected_version CAS 冲突）：请刷新后按最新 version 重试'
     case 'conflict':
       return '操作与当前状态冲突，请刷新后重试'
+    case 'idempotencyConflict':
+      return '幂等键冲突（idempotency_conflict）：请更换 Idempotency-Key 后重试'
     case 'validation':
       return '请求参数不合法，请修正后重试'
     case 'rateLimited':

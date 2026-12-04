@@ -16,19 +16,26 @@ const WEBHOOK = '1942412345678901235'
 const ORG = '1942412345678901236'
 const WRITER = { permissions: [WRITE_PERMISSION], idempotencyKey: 'ad04-fixture-request' }
 const TS = '2026-12-03T17:10:00+08:00'
-const webhook = {
+// INT03 对照：冻结实现行形（backend insert_tx 返回 8 键 Created 行）
+const createdRow = {
   id: WEBHOOK,
-  system: { id: SYSTEM, name: 'source-01', display_name: '来源系统' },
   organization_id: ORG,
-  source_kind: 'integration_system',
+  integration_system_id: SYSTEM,
   url: 'https://example.invalid/webhook',
-  events: ['file.confirmed'],
-  status: 'enabled',
-  endpoint_generation: 1,
+  events: JSON.stringify(['file.confirmed']),
+  status: 1,
+  endpoint_generation: 0,
   configuration_version: 4,
+}
+// 冻结实现行形（backend list_by_system_tx/find_by_id_tx 扁平行）
+const webhook = {
+  ...createdRow,
+  endpoint_generation: 1,
   last_rotated_at: null,
+  deleted_at: null,
   created_at: TS,
   updated_at: TS,
+  system_display_name: '来源系统',
 }
 const createInput = { organizationId: ORG, url: webhook.url, events: ['file.confirmed'] } as const
 
@@ -36,7 +43,7 @@ function reply(payload: unknown) {
   return { data: { code: 0, msg: 'ok', payload } }
 }
 
-function secretReply(mode: 'issue' | 'rotate', secret: string, row = webhook) {
+function secretReply(mode: 'issue' | 'rotate', secret: string, row: Record<string, unknown> = createdRow) {
   return reply({
     webhook: row,
     secret_once: { webhook_id: WEBHOOK, mode, secret, generated_at: TS },
@@ -59,7 +66,7 @@ describe('Webhook Admin 客户端接线模拟', () => {
 
     expect(post.mock.calls[0]).toEqual([
       contracts.WEBHOOK_ENDPOINTS.create(SYSTEM),
-      { organization_id: ORG, url: webhook.url, events: webhook.events },
+      { organization_id: ORG, url: webhook.url, events: ['file.confirmed'] },
       { headers: { 'Idempotency-Key': WRITER.idempotencyKey } },
     ])
     expect(JSON.stringify(issued)).not.toContain(secret)
@@ -75,15 +82,15 @@ describe('Webhook Admin 客户端接线模拟', () => {
     expect(next.windowId).toBeGreaterThan(issued.windowId)
     expect(readOnce(next.credentialId)?.secret).toBe(rotated)
 
-    const get = spyOn(client, 'get').mockResolvedValue(reply({ ...webhook, label: rotated }))
-    await expect(getWebhookDetail(SYSTEM, WEBHOOK)).rejects.toThrow()
+    const get = spyOn(client, 'get').mockResolvedValue(reply({ ...webhook, integration_system_id: ORG }))
+    await expect(getWebhookDetail(SYSTEM, WEBHOOK)).rejects.toThrow('所属系统不匹配')
     expect(get).toHaveBeenCalledTimes(1)
   })
 
   it('接入点使用 Admin scope，拒绝跨系统响应和无写权限变更', async () => {
     const get = spyOn(client, 'get')
-      .mockResolvedValueOnce(reply({ items: [webhook], total: 1, page: 1, size: 10 }))
-      .mockResolvedValueOnce(reply({ ...webhook, system: { ...webhook.system, id: ORG } }))
+      .mockResolvedValueOnce(reply([webhook]))
+      .mockResolvedValueOnce(reply({ ...webhook, integration_system_id: ORG }))
     const post = spyOn(client, 'post').mockResolvedValue(reply({ ok: true, configuration_version: 5 }))
     const remove = spyOn(client, 'delete').mockResolvedValue(reply({ ok: true }))
 
@@ -101,7 +108,7 @@ describe('Webhook Admin 客户端接线模拟', () => {
     ])
     await deleteWebhook(SYSTEM, WEBHOOK, 5, WRITER)
     expect(remove.mock.calls[0]).toEqual([
-      contracts.WEBHOOK_ENDPOINTS.remove(SYSTEM, WEBHOOK), { data: { expected_version: 5 } },
+      contracts.WEBHOOK_ENDPOINTS.remove(SYSTEM, WEBHOOK), { params: { expected_version: 5 } },
     ])
   })
 

@@ -17,7 +17,7 @@ const SYSTEM = '1942412345678901234'
 const WEBHOOK = '1942412345678901235'
 
 describe('BE11 v0.9 Admin Webhook 合同', () => {
-  it('GI-16..23 全部在现有 Admin 客户端的治理域下', () => {
+  it('GI-16..23 全部在现有 Admin 客户端的治理域下（INT03 对照：GI-20=POST 条目本体）', () => {
     const systems = `/enterprise/integration/systems/${SYSTEM}/webhooks`
     const item = `${systems}/${WEBHOOK}`
     const deliveries = '/enterprise/integration/webhook-deliveries'
@@ -26,24 +26,29 @@ describe('BE11 v0.9 Admin Webhook 合同', () => {
     expect(WEBHOOK_ENDPOINTS.list(SYSTEM)).toBe(systems)
     expect(WEBHOOK_ENDPOINTS.detail(SYSTEM, WEBHOOK)).toBe(item)
     expect(WEBHOOK_ENDPOINTS.rotate(SYSTEM, WEBHOOK)).toBe(`${item}/rotate`)
-    expect(WEBHOOK_ENDPOINTS.status(SYSTEM, WEBHOOK)).toBe(`${item}/status`)
+    // INT03 漂移修正：GI-20 启停=POST 条目本体 {status, expected_version}
+    // （backend adm_enterprise_integration_handler webhook_config_item_action POST）
+    expect(WEBHOOK_ENDPOINTS.status(SYSTEM, WEBHOOK)).toBe(item)
     expect(WEBHOOK_ENDPOINTS.remove(SYSTEM, WEBHOOK)).toBe(item)
     expect(WEBHOOK_ENDPOINTS.deliveries()).toBe(deliveries)
     expect(WEBHOOK_ENDPOINTS.replay(WEBHOOK)).toBe(`${deliveries}/${WEBHOOK}/replay`)
   })
 
-  it('订阅详情投影键与 BE11 v0.9 一致', () => {
+  it('订阅详情投影键与冻结实现行逐字一致（INT03 对照修正：扁平行 + JOIN 系统列）', () => {
     expect([...WEBHOOK_CONFIG_SAFE_KEYS].sort()).toEqual([
       'configuration_version',
       'created_at',
+      'deleted_at',
       'endpoint_generation',
       'events',
       'id',
+      'integration_system_id',
       'last_rotated_at',
       'organization_id',
-      'source_kind',
       'status',
-      'system',
+      'system_display_name',
+      'system_name',
+      'system_status',
       'updated_at',
       'url',
     ])

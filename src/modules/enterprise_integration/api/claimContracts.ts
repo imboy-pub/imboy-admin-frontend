@@ -1,11 +1,11 @@
 /**
  * Owner 认领治理面（策略 A / ADR-000-13 + ADR-000-14 F-4）— 草案合同。
  *
- * 合同版本：**BE17 v0.9 草案（provisional）**，G3 DISPATCH 先行（先例=AD02/03/04
- * 均按 v0.9 草案先行）。草案端点号：**GI-24 认领 / GI-25 变更 / GI-26 转移**
- * （ADR-000-14 F-4 分配；避开 BE08 提议 GI-15 与 BE11 草案 GI-16..23），
- * 另有两个**未获 F-4 编号**的草案端点：待认领企业列表（GI-27★）与认领审计
- * 事件（GI-28★）——★号即「号 provisional，INT01 终核」。
+ * 合同版本：**BE17 v0.9 → INT01 FROZEN 编号**（int01-frozen.md F-11：GI-24 认领 /
+ * GI-25 变更 / GI-26 转移 转正式冻结号；GI-27/28★ 仍未获编号）。⚠️ 后端实现
+ * 状态（INT03 对照）：adm_enterprise_integration_handler 无 organizations/
+ * claim 分发动作——BE17 认领面未实现，本域保持 OWNER_CLAIM_BACKEND_WIRED=false
+ * 诚实未接线（INT03 登记：实现归属=BE17 后续）。
  *
  * 产品语义（PRD §3.13 / ADR-000-13 属主 8 条）：
  *  - 企业所有权（owner claim）与来源绑定（source binding）是**两个独立关系**；

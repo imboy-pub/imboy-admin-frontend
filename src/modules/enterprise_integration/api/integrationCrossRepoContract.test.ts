@@ -98,8 +98,9 @@ const ADMIN_DERIVED_KEYS = [
 // ---------------------------------------------------------------------------
 
 /**
- * enterprise_webhook_config 出站列（BE11 §A.2 载体侧草案：双可空 FK + CHECK 恰一
- * + GENERATED source_kind，唯一键 (source_kind, source_id, organization_id)）。
+ * enterprise_webhook_config 出站列（INT03 对照修正为冻结实现真源：
+ * list_by_system_tx/find_by_id_tx SELECT 列逐字——扁平行含软删列与
+ * JOIN 系统投影列；`source_kind` 为草案键未实现（已从矩阵移除）；
  * `signing_secret_enc` 是后端 AEAD 密文列——**登记在出站列用于反向钉死
  * 「Admin 白名单绝不含它」**（ACC-8.6.4 签名密钥独立生成，治理面零接触）。
  */
@@ -107,20 +108,23 @@ const BACKEND_WEBHOOK_CONFIG_COLUMNS = [
   'id',
   'integration_system_id',
   'organization_id',
-  'source_kind',
   'url',
   'events',
   'status',
   'endpoint_generation',
   'last_rotated_at',
+  'deleted_at',
   'signing_secret_enc',
   'created_at',
   'updated_at',
   'configuration_version',
+  'system_display_name',
+  'system_name',
+  'system_status',
 ] as const
 
-/** Admin webhook 派生投影键（GI-18 `system{id,name,display_name}` 包裹展开）。 */
-const ADMIN_WEBHOOK_DERIVED_KEYS = ['system'] as const
+/** Admin webhook 派生投影键（INT03：草案 `system` 包裹未实现，移除派生登记）。 */
+const ADMIN_WEBHOOK_DERIVED_KEYS = [] as const
 
 // ---------------------------------------------------------------------------
 // 后端真源定位（BE01 迁移落库前 skip；落库后自动激活）

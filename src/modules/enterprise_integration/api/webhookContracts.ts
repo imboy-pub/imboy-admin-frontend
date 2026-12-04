@@ -1,7 +1,11 @@
 import type { EntityId } from '@/types/common'
 import { ENTERPRISE_INTEGRATION_BASE } from './contracts'
 
-// BE11 v0.9（INT01 待冻结）。完成真实链验证后再启用。
+// BE11 GI-16..21/23 = INT01 FROZEN（backend adm_enterprise_integration_handler
+// 已实现并对照：GI-20 启停=POST 条目本体、GI-21 软删 CAS=expected_version 走
+// query、GI-17 列表=裸数组行、行投影=扁平键+整数 status+events 文本串）。
+// GI-22（投递列表）端点实现归 BE15-c1（int01-frozen §④）——本域 WIRED 翻转
+// 待 AD08 真实栈联验绿后执行（INT03 登记项），false 期间诚实失败。
 export const WEBHOOK_BACKEND_WIRED = false
 
 export const WEBHOOK_EVENTS = [
@@ -22,19 +26,27 @@ export const DELIVERY_STATUSES = ['success', 'retry', 'dead', 'pending'] as cons
 export type DeliveryStatus = (typeof DELIVERY_STATUSES)[number]
 export type WebhookSourceKind = 'application' | 'integration_system'
 
+/**
+ * 冻结行投影白名单（INT03 对照修正：backend list_by_system_tx/find_by_id_tx
+ * 返回扁平行，键集逐字对照 repo SQL；`signing_secret_enc` 列存在但绝不出站，
+ * 本白名单反向钉死其不在读面）。
+ */
 export const WEBHOOK_CONFIG_SAFE_KEYS = [
   'id',
-  'system',
   'organization_id',
-  'source_kind',
+  'integration_system_id',
   'url',
   'events',
   'status',
   'endpoint_generation',
+  'configuration_version',
   'last_rotated_at',
+  'deleted_at',
   'created_at',
   'updated_at',
-  'configuration_version',
+  'system_display_name',
+  'system_name',
+  'system_status',
 ] as const
 
 export const WEBHOOK_REPLAY_ROLE: EntityId = '1'
@@ -52,8 +64,10 @@ export const WEBHOOK_ENDPOINTS = {
   list: webhooksPath, // GI-17
   detail: webhookItemPath, // GI-18
   rotate: (systemId: EntityId, webhookId: EntityId) => `${webhookItemPath(systemId, webhookId)}/rotate`, // GI-19
-  status: (systemId: EntityId, webhookId: EntityId) => `${webhookItemPath(systemId, webhookId)}/status`, // GI-20
-  remove: webhookItemPath, // GI-21
-  deliveries: () => `${ENTERPRISE_INTEGRATION_BASE}/webhook-deliveries`, // GI-22
+  // GI-20 启停（INT03 对照修正：backend=POST 条目本体 {status, expected_version}，
+  // 无 /status 子路径——漂移修正，真源=adm_enterprise_integration_handler）
+  status: webhookItemPath,
+  remove: webhookItemPath, // GI-21 软删（expected_version 走 query 参数）
+  deliveries: () => `${ENTERPRISE_INTEGRATION_BASE}/webhook-deliveries`, // GI-22（端点实现归 BE15-c1）
   replay: (deliveryId: EntityId) => `${ENTERPRISE_INTEGRATION_BASE}/webhook-deliveries/${encodeURIComponent(deliveryId)}/replay`, // GI-23
 } as const

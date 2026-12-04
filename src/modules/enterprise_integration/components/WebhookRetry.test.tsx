@@ -19,17 +19,18 @@ const NO_RESPONSE = { code: -1, msg: '网络错误' }
 
 const webhook = {
   id: WEBHOOK,
-  system: { id: SYSTEM, name: 'source-01', display_name: '来源系统' },
   organization_id: ORG,
-  source_kind: 'integration_system',
+  integration_system_id: SYSTEM,
   url: 'https://example.invalid/webhook',
-  events: ['file.confirmed'],
-  status: 'enabled',
+  events: JSON.stringify(['file.confirmed']),
+  status: 1,
   endpoint_generation: 1,
   configuration_version: 4,
   last_rotated_at: null,
+  deleted_at: null,
   created_at: TS,
   updated_at: TS,
+  system_display_name: '来源系统',
 }
 const delivery = {
   delivery_id: DELIVERY,

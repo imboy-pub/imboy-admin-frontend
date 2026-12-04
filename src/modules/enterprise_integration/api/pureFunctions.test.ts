@@ -316,6 +316,25 @@ describe('失败分类（404/501 → aggregationUnavailable）', () => {
     expect(classifyIntegrationFailure({ code: 502 })).toBe('serverError')
   })
 
+  it('INT03 对照补齐：403 语义细分与 409 幂等冲突（冻结 adm 错误面 marker）', () => {
+    // 绑定状态族（webhook_reply_error 403：binding_disabled/binding_expired/owner_confirmation_required；E-6 org_not_bound）
+    expect(classifyIntegrationFailure({ code: 403, msg: 'binding_expired' })).toBe('bindingState')
+    expect(classifyIntegrationFailure({ code: 403, msg: 'binding_disabled' })).toBe('bindingState')
+    expect(classifyIntegrationFailure({ code: 403, msg: 'owner_confirmation_required' })).toBe('bindingState')
+    expect(classifyIntegrationFailure({ code: 403, msg: 'org_not_bound' })).toBe('bindingState')
+    // 来源停用族（manifest stable_error_codes）
+    expect(classifyIntegrationFailure({ code: 403, msg: 'integration_system_disabled' })).toBe('sourceDisabled')
+    expect(classifyIntegrationFailure({ code: 403, msg: 'organization_disabled' })).toBe('sourceDisabled')
+    expect(classifyIntegrationFailure({ code: 403, msg: 'application_disabled' })).toBe('sourceDisabled')
+    // 安全门（ADR-07；manifest security_gate_closed）
+    expect(classifyIntegrationFailure({ code: 403, msg: 'security_gate_closed' })).toBe('securityGate')
+    // 幂等冲突（manifest idempotency_conflict；409 非 CAS marker 优先级次于 CAS）
+    expect(classifyIntegrationFailure({ code: 409, msg: 'idempotency_conflict' })).toBe('idempotencyConflict')
+    expect(classifyIntegrationFailure({ code: 409, msg: 'resource_conflict' })).toBe('conflict')
+    // 403 无 marker 仍归 RBAC forbidden
+    expect(classifyIntegrationFailure({ code: 403, msg: 'owner_verification_failed' })).toBe('forbidden')
+  })
+
   it('前端守卫错误优先归 contractViolation / forbidden', () => {
     expect(classifyIntegrationFailure(new Error('响应含禁止的 secret/digest 字段'))).toBe('contractViolation')
     expect(classifyIntegrationFailure(new Error('缺少 enterprise_business:write 权限，拒绝执行：x'))).toBe('forbidden')

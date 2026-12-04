@@ -1,10 +1,11 @@
 /**
  * System 发送者展示名受控配置（GI-15）— 草案合同。
  *
- * 合同版本：**BE08 v0.9 provisional**（be07-be08-contract-draft.md §D :152-163
- * + be08-be11-runtime-freeze.md 头部 A0 冻结批注：display 端点改号 **GI-15**——
- * 原提案 GI-14 已被 AD03 Admin 侧发起绑定端点占用；正式冻结在 INT01，
- * delta 走 INT03 调和）。
+ * 合同版本：**INT01 FROZEN（GI-15 转正式冻结号，int01-frozen.md b2/F-11）**。
+ * 原始出处：be07-be08-contract-draft.md §D + A0 冻结批注改号（GI-14→GI-15）。
+ * INT03 对照：backend `system_display_name_action` 已实现且逐字匹配本合同——
+ * POST `{display_name, expected_version}` → `{ok, configuration_version}`，
+ * 400 缺字段 / 409 version_conflict。WIRED 翻转归 AD08 真实栈联验绿后执行。
  *
  * 产品语义（ADR-05 / PRD §3.6 / BE08 §D）：
  *  - display_name **创建即登记**（GI-02 必填 1..256，DDL NOT NULL），

@@ -1,10 +1,10 @@
 /**
  * Admin 第三方系统集成治理面 — 冻结合同（路径 / 权限 / 生命周期 / 密钥）。
  *
- * 合同版本：**v0.9 provisional**（RUN IMBOY_APP_DECOUPLING_20261203_RUN01，
- * ADR-000-09：PREP-07 草案 be01-contract-draft.md §A + SD-01 修订）。
- * 正式冻结在 INT01；届时如有 delta 走 INT03 调和（本文件 ENDPOINTS 是
- * GI-01..GI-13 逐字映射，冻结后逐条复核路径字符串）。
+ * 合同版本：**v0.9 provisional → INT01 FROZEN**（int01-frozen.md：GI-01..13
+ * 后端已实现；INT03 对照矩阵见 RESULTS/INT03/receipt.md——GI-14★ 未采纳
+ * （绑定发起=INT-51 internal 自服务，backend bindings 分发 GET-only）；
+ * WIRED 翻转归 AD08 真实栈联验绿后执行（INT03 登记）。
  *
  * 硬边界（镜像 enterprise_apps/api/contracts.ts:4-7）：
  * Admin 是 **Human/Admin 会话**（adm cookie），**不得**调用内部 HMAC 面
@@ -306,9 +306,9 @@ export const ENDPOINTS = {
       page: params.page,
       size: params.size,
     })}`,
-  /** GI-14★（delta 候选，INT01 拍板）：Admin 侧发起绑定。v0.9 合同 §A 无本端点
-   * （绑定行由第三方系统经内部 INT-51 发起）；按 RUN 卡 AD03 要求先行落 UI 入口，
-   * 后端未实现时诚实失败（aggregationUnavailable），不伪造数据。 */
+  /** GI-14★（INT01 裁决：**未采纳**——绑定发起通道=INT-51 internal 自服务
+   * （E-7 冻结），backend bindings 分发仅 GET；本常量保留供诚实失败，
+   * INT03 对照登记于 RESULTS/INT03/receipt.md）。 */
   createBinding: () => `${ENTERPRISE_INTEGRATION_BASE}/bindings`,
   /** GI-10 Owner/管理员确认激活（ADR-03：确认仅发生在 adm 会话鉴权下；CAS 必填） */
   confirmBinding: (systemId: EntityId, externalOrganizationId: string) =>
