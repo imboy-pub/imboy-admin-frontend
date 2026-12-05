@@ -605,7 +605,19 @@ test('E2E11-c2 绑定治理链（B1 登录 → B2 种子系统 → B3 激活 →
       const dupErr = await page.getByTestId('integration-binding-action-error').textContent({ timeout: 15_000 }).catch(() => null)
       expect(dupErr, 'B10: GI-14★ 重复创建应产生可见错误文案（诚实失败，不伪造）').toBeTruthy()
       expect((dupErr ?? '').trim().length, 'B10: 错误文案应非空').toBeGreaterThan(0)
+      // GI-14★ 创建 405=预期诚实失败形态（AD03 Admin 绑定分发 GET-only，INT01 裁决；
+      // 预期失败语义不变，非缺陷）。OBS-1 固化（A0 裁定）：由记录型（note）升为显式
+      // 硬断言——存在性+方法+路径+状态码三要素齐备，non2xx 记录中恰含
+      // POST .../enterprise/integration/bindings=405。
       const gi14star405 = apiCalls.some((c) => c.url.endsWith('/enterprise/integration/bindings') && c.method === 'POST' && c.status === 405)
+      const non2xxDump = apiCalls
+        .filter((c) => c.status >= 400)
+        .map((c) => `${c.method} ${c.url}=${c.status}`)
+        .join(' | ')
+      expect(
+        gi14star405,
+        `B10: non2xx 记录应恰含 POST .../enterprise/integration/bindings=405（实测 non2xx=${non2xxDump || '(空)'}）`
+      ).toBeTruthy()
       record('B10_ui_create_dup', 'PASS', `GI-14★ 同 ext org 重复创建=诚实失败（405=${gi14star405}）; 文案=${(dupErr ?? '').trim().slice(0, 80)}`)
       await page.getByRole('button', { name: '取消' }).click({ timeout: 5_000 }).catch(() => {})
     } catch (err) {
@@ -644,9 +656,10 @@ test('E2E11-c2 绑定治理链（B1 登录 → B2 种子系统 → B3 激活 →
   console.log(`[E2E11-B] legs=${JSON.stringify(legs)}`)
   const non2xx = apiCalls.filter((c) => c.status >= 400).map((c) => `${c.method} ${c.url}=${c.status}`)
   console.log(`[E2E11-B] api_calls=${apiCalls.length} non2xx=${non2xx.join(' | ')}`)
-  const core = ['B2_seed_system', 'B2b_secret_once', 'B3_activate', 'B4s_implant_pending', 'B5_pending_ui', 'B6_confirm', 'B6b_int51_dup_conflict', 'B7_expires_future', 'B8a_disable', 'B8b_enable', 'B9_expires_past']
+  const core = ['B2_seed_system', 'B2b_secret_once', 'B3_activate', 'B4s_implant_pending', 'B5_pending_ui', 'B6_confirm', 'B6b_int51_dup_conflict', 'B7_expires_future', 'B8a_disable', 'B8b_enable', 'B9_expires_past', 'B10_ui_create_dup', 'B11_hygiene_revoke']
   // B4s 双态均合规（run12b/BE20 实证）：SKIP=INT-51 自然造行成功（产品已修复态）；
-  // PASS=死锁回退植入兜底。其余核心腿只认 PASS。
+  // PASS=死锁回退植入兜底。其余核心腿只认 PASS（OBS-1 固化/A0 裁定：B10/B11 入
+  // core 终局门，同为严格 PASS 语义，不享双态）。
   const coreAccept = (leg: string, verdict: string | undefined): boolean =>
     leg === 'B4s_implant_pending' ? verdict === 'PASS' || verdict === 'SKIP' : verdict === 'PASS'
   const failedCore = core.filter((leg) => !coreAccept(leg, legs.find((l) => l.leg === leg)?.verdict))
