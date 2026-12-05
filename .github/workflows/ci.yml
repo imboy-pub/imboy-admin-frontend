@@ -33,7 +33,6 @@ jobs:
       backend_sha: ${{ steps.contract-source.outputs.backend_sha }}
     env:
       IMBOY_REPO_DIR: ${{ github.workspace }}/.cross-repo/imboy
-      IMBOY_CROSS_REPO_REQUIRED: '1'
 
     steps:
       - name: Checkout
@@ -93,6 +92,13 @@ jobs:
 
       - name: Cross-repo contract (7 required tests)
         id: cross-repo-contract
+        # W17b：IMBOY_CROSS_REPO_REQUIRED 收敛到本步——它只服务本 7 测门
+        # （企业业务契约，真源 eb_pg_store_sql.erl 已随上方 sparse-checkout 就位）。
+        # job 级泄漏曾连带强启 ENT-INT-X 文本绑定门（integrationCrossRepoContract），
+        # 该门的后端真源（BE01/BE02/BE11 迁移）尚未落 backend main（INT03/B1），
+        # 严格模式在 CI 无真源可查=必红；其 skipIf 优雅降级才是契约设计语义。
+        env:
+          IMBOY_CROSS_REPO_REQUIRED: '1'
         run: |
           mkdir -p test-results
           bun run test src/modules/enterprise_business/api/crossRepoContract.test.ts \

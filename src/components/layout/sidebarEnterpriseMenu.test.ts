@@ -16,8 +16,10 @@ const BACKEND_ENTERPRISE_LEAVES: Array<{
   roles: number[]
   icon: string
 }> = [
-  // §13.1 目标菜单（9 叶子）；企业群/企业频道 path 携带 preset=enterprise
+  // §13.1 目标菜单（BE18 后 10 叶子）；企业群/企业频道 path 携带 preset=enterprise
   //（仅 UI 状态；服务端 adm_enterprise_filter 强制 scope=workspace）。
+  // BE18（AD07 needs_review 闭合）新增 /enterprise/integration-systems 叶，
+  // 与后端 adm_admin_handler:default_sidebar_config/0 逐字对齐。
   { path: '/organizations', label: '组织治理', permission: 'organizations:read', roles: [1, 2, 3], icon: 'Building2' },
   { path: '/workspaces', label: '工作区', permission: 'workspaces:read', roles: [1, 2], icon: 'Building2' },
   { path: '/projects', label: '企业项目', permission: 'workspaces:read', roles: [1, 2], icon: 'FolderKanban' },
@@ -25,6 +27,7 @@ const BACKEND_ENTERPRISE_LEAVES: Array<{
   { path: '/channels?preset=enterprise', label: '企业频道', permission: 'channels:read', roles: [1, 2], icon: 'Radio' },
   { path: '/customer-service', label: '客服坐席', permission: 'customer_service:read', roles: [1, 2], icon: 'Headphones' },
   { path: '/enterprise/applications', label: '应用与集成', permission: 'enterprise_business:read', roles: [1, 2], icon: 'ShieldCheck' },
+  { path: '/enterprise/integration-systems', label: '系统集成接入', permission: 'enterprise_business:read', roles: [1, 2], icon: 'KeyRound' },
   { path: '/enterprise-business/offboarding', label: '离岗交接', permission: 'enterprise_business:read', roles: [1, 2], icon: 'ListChecks' },
   { path: '/enterprise-business', label: '企业审计/业务数据', permission: 'enterprise_business:read', roles: [1, 2], icon: 'BarChart3' },
 ]
@@ -54,11 +57,11 @@ function collectLeaves(items: SidebarMenuItem[]): SidebarMenuItem[] {
 }
 
 describe('EADM-03 企业管理菜单合同 (C1)', () => {
-  it('顶级组名为「企业管理」且包含 9 个叶子', () => {
+  it('顶级组名为「企业管理」且包含 10 个叶子（BE18 后）', () => {
     const group = findEnterpriseGroup()
     expect(group, '企业管理 group should exist').toBeDefined()
     expect(group!.children, '企业管理 group should have children').toBeDefined()
-    expect(group!.children!).toHaveLength(9)
+    expect(group!.children!).toHaveLength(10)
   })
 
   it('坐席工作台已移出企业管理组（独立 Seat JWT 域，仅保留 /customer-service）', () => {

@@ -174,6 +174,10 @@ it('local builtin grants stay exactly unchanged', () => {
   "1": [
     "dashboard:view",
     "users:read",
+    // AD07（BE18 对齐）：系统集成接入菜单叶所需企业业务授权，
+    // 与后端 adm_index_handler:role_acl(1) read+write、role_acl(2) 只读一致。
+    "enterprise_business:read",
+    "enterprise_business:write",
     "groups:read",
     "groups:delete",
     "groups:vote:read",
@@ -225,6 +229,7 @@ it('local builtin grants stay exactly unchanged', () => {
   "2": [
     "dashboard:view",
     "users:read",
+    "enterprise_business:read",
     "groups:read",
     "groups:delete",
     "groups:vote:read",

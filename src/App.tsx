@@ -105,6 +105,10 @@ const CsProvisioningWizardPage = lazy(() => import('@/modules/customer_service')
 const EnterpriseApplicationsPage = lazy(() => import('@/modules/enterprise_apps').then((m) => ({ default: m.EnterpriseApplicationsPage })))
 const EnterpriseApplicationDetailPage = lazy(() => import('@/modules/enterprise_apps').then((m) => ({ default: m.EnterpriseApplicationDetailPage })))
 const EnterpriseDeliveriesPage = lazy(() => import('@/modules/enterprise_apps').then((m) => ({ default: m.EnterpriseDeliveriesPage })))
+// AD02/AD03：第三方系统集成治理面（只调 /api/adm/enterprise/integration/*，v0.9 合同；
+// 内部 HMAC 凭证域专属前缀与 Admin 面在字符串层面不相交）
+const IntegrationSystemsPage = lazy(() => import('@/modules/enterprise_integration').then((m) => ({ default: m.IntegrationSystemsPage })))
+const IntegrationSystemDetailPage = lazy(() => import('@/modules/enterprise_integration').then((m) => ({ default: m.IntegrationSystemDetailPage })))
 // Product Experience 安装级配置只读页（双体验 v2.5.2 WP7/T11）
 const ProductExperiencePage = lazy(() => import('@/pages/settings/ProductExperiencePage').then((m) => ({ default: m.ProductExperiencePage })))
 // 企业组织 V1 治理面（ORG-14，/api/adm/organizations 平台面 + member_role 事实矩阵）
@@ -813,6 +817,26 @@ function App() {
                   element={(
                     <PermissionRoute permission="enterprise_business:read" roles={['1', '2']}>
                       <EnterpriseDeliveriesPage />
+                    </PermissionRoute>
+                  )}
+                />
+
+                {/* AD02/AD03：第三方系统集成治理（系统集成接入/密钥/企业来源绑定，v0.9 合同）。
+                    认证 = 既有 Admin Cookie 会话；读门 enterprise_business:read，
+                    写动作在页面内另受 enterprise_business:write 门控制（role 2 只读）。 */}
+                <Route
+                  path="/enterprise/integration-systems"
+                  element={(
+                    <PermissionRoute permission="enterprise_business:read" roles={['1', '2']}>
+                      <IntegrationSystemsPage />
+                    </PermissionRoute>
+                  )}
+                />
+                <Route
+                  path="/enterprise/integration-systems/:id"
+                  element={(
+                    <PermissionRoute permission="enterprise_business:read" roles={['1', '2']}>
+                      <IntegrationSystemDetailPage />
                     </PermissionRoute>
                   )}
                 />

@@ -170,6 +170,7 @@ export const defaultConfig: SidebarMenuConfig = {
         { path: '/channels?preset=enterprise', icon: 'Radio', label: '企业频道', roles: ['1', '2'], permission: 'channels:read' },
         { path: '/customer-service', icon: 'Headphones', label: '客服坐席', roles: ['1', '2'], permission: 'customer_service:read' },
         { path: '/enterprise/applications', icon: 'ShieldCheck', label: '应用与集成', roles: ['1', '2'], permission: 'enterprise_business:read' },
+        { path: '/enterprise/integration-systems', icon: 'KeyRound', label: '系统集成接入', roles: ['1', '2'], permission: 'enterprise_business:read' },
         { path: '/enterprise-business/offboarding', icon: 'ListChecks', label: '离岗交接', roles: ['1', '2'], permission: 'enterprise_business:read' },
         { path: '/enterprise-business', icon: 'BarChart3', label: '企业审计/业务数据', roles: ['1', '2'], permission: 'enterprise_business:read' },
       ],
