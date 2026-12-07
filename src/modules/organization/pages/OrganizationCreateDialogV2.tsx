@@ -8,7 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useAdminPermission } from '@/hooks/useAdminPermission'
-import { searchUsersPayload } from '@/modules/identity/api/users'
+import { searchUsersPayload } from '@/modules/identity/api'
 import type { EntityId } from '@/types/common'
 import type { User } from '@/types/user'
 import { createOrganization } from '../api/public'

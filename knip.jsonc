@@ -52,6 +52,9 @@
     // node --test 直跑入口（bunfig.toml [test] root=./src 不覆盖 scripts/，
     // 用法见 docs/qa/customer-service-real-static-host-2026-10-01.md）
     "scripts/test/*.test.mjs",
+    // —— #177 模块边界门禁 ——
+    // 门禁 CLI 与负向测试均经 package.json scripts 挂载（check:module-boundary /
+    // test:module-boundary），knip 6.48 能直接解析，无需在此重复声明入口。
     // E2E 独立后端编排 CLI（bun scripts/e2e-backend.mts db/start/seed/…，
     // 用法在文件头注释；给 test:e2e 提供隔离 scratch DB 后端）
     "scripts/e2e-backend.mts",

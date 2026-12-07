@@ -68,6 +68,11 @@ export type {
   InviteCodeRevokeResult,
 } from './pureFunctions'
 
+// 成员行类型出站再导出（#177）：客服开通向导（customer_service 模块）复用它
+// 渲染组织成员选择器，此前以深导入 `./api/pureFunctions` 取类型；改由 api barrel
+// 统一出站，跨模块消费方只依赖模块公共面。
+export type { OrganizationMemberRow } from './pureFunctions'
+
 function requireNonEmptyId(value: EntityId, label: string): EntityId {
   const id = typeof value === 'string' ? value.trim() : ''
   if (id.length === 0) {

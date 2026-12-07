@@ -18,7 +18,7 @@ import {
   getGroupGovernanceLogsPayload,
   GroupGovernanceLog,
   GroupGovernanceLogListParams,
-} from '@/modules/groups/api/enhancements'
+} from '@/modules/groups/api'
 import { formatOptionalDate, truncate } from '@/lib/utils'
 import { exportCsv, type CsvColumn } from '@/lib/csvExport'
 import { toast } from 'sonner'

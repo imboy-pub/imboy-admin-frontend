@@ -35,7 +35,7 @@ import {
   rotateKey,
 } from '../api/public'
 import { readOnce } from '../api/secretOnetime'
-import { SecretOncePanel } from '@/modules/enterprise_apps/components/SecretOncePanel'
+import { SecretOncePanel } from '@/modules/enterprise_apps'
 
 type PendingAction =
   | { kind: 'issue' }

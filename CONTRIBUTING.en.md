@@ -75,7 +75,10 @@ Source of truth: [eslint.config.js](./eslint.config.js). Highlights:
 
 - Base: `@eslint/js` recommended + `typescript-eslint` recommended + `eslint-plugin-react-hooks` + `eslint-plugin-react-refresh` (Vite preset).
 - Unused variables: `_` prefix exempts (params, catch, destructuring all apply).
-- **Module boundaries (key rule)**: pages/components/stores must not deep-import `@/modules/<domain>/internal paths`; only import from the `@/modules/<domain>` public entry. Likewise `@/services/api/*` domain files are funneled into their owning module. Dynamic `import()` is under the same constraint (`no-restricted-syntax` backstop).
+- **Module boundaries (key rule)**: pages/components/stores must not deep-import `@/modules/<domain>/internal paths`; only import from the public entrypoints the module declares. Likewise `@/services/api/*` domain files are funneled into their owning module. Dynamic `import()` is under the same constraint (`no-restricted-syntax` backstop).
+  - The whole repo (including module-to-module edges) is enforced by `bun run check:module-boundary`, which parses static imports, dynamic imports and re-exports with the TypeScript Compiler API and only allows cross-module targets listed in that module's `publicEntrypoints` in `scripts/module-boundary/manifest.json`. Same-module imports are unrestricted; shared layers outside modules (`src/components`, `src/services`, `src/lib`, ...) are allowed via `sharedSurfaces`.
+  - `scripts/module-boundary/manifest.json` is the single source of truth: new modules must be registered, and intentional cross-module implementation dependencies must be recorded as precise exceptions (importer + specifier + kind + reason + issue + owner). **A stale exception also fails the gate** — no permanent allowlist.
+  - Negative tests for the gate itself: `bun run test:module-boundary` (proves it actually goes red on violations).
 - `src/pages|components|stores` must not import `getApiPayload` from `services/api/responseAdapter`; payload parsing is consolidated in the service layer.
 - pre-commit runs with `--max-warnings=0`; zero warnings tolerated.
 

@@ -7,7 +7,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { ConfirmDialog, DataTablePagination, ErrorState, LoadingState } from '@/components/shared'
 import { useAdminPermission } from '@/hooks/useAdminPermission'
 import { t } from '@/i18n'
-import { SecretOncePanel } from '@/modules/enterprise_apps/components/SecretOncePanel'
+import { SecretOncePanel } from '@/modules/enterprise_apps'
 import type { EntityId } from '@/types/common'
 import { DEFAULT_PAGE_SIZE, WRITE_PERMISSION, clampPageSize } from '../api/contracts'
 import { bindingExpiryState, classifyIntegrationFailure, integrationAuditActionLabel, integrationFailureMessage } from '../api/pureFunctions'

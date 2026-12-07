@@ -1,6 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { getReportListPayload } from '@/modules/ops_governance/api/reports'
-import { getFeedbackListPayload } from '@/modules/ops_governance/api/feedback'
+import { getFeedbackListPayload, getReportListPayload } from '@/modules/ops_governance/api'
 
 export function useSidebarBadges() {
   const { data: reportData } = useQuery({

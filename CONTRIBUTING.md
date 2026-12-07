@@ -74,7 +74,10 @@ bun run test:e2e
 
 - 基座：`@eslint/js` recommended + `typescript-eslint` recommended + `eslint-plugin-react-hooks` + `eslint-plugin-react-refresh`（Vite 预设）。
 - 未使用变量：以 `_` 前缀豁免（参数、catch、解构均适用）。
-- **模块边界（重点）**：页面/组件/store 禁止深入导入 `@/modules/<domain>/内部路径`，只能从 `@/modules/<domain>` 公开入口导入；`@/services/api/*` 领域文件同理被收口到对应 module。动态 `import()` 受同等约束（`no-restricted-syntax` 补位）。
+- **模块边界（重点）**：页面/组件/store 禁止深入导入 `@/modules/<domain>/内部路径`，只能从该模块声明的公共入口导入；`@/services/api/*` 领域文件同理被收口到对应 module。动态 `import()` 受同等约束（`no-restricted-syntax` 补位）。
+  - 全仓（含模块之间）由 `bun run check:module-boundary` 强制：用 TypeScript Compiler API 解析静态导入 / 动态导入 / 重导出，跨模块只允许落到 `scripts/module-boundary/manifest.json` 里该模块的 `publicEntrypoints`。同模块内部引用不受限，模块外的共享层（`src/components`、`src/services`、`src/lib` 等）按 `sharedSurfaces` 放行。
+  - 规则真源是 `scripts/module-boundary/manifest.json`：新增模块必须登记，跨模块刻意保留的实现依赖必须写成精确例外（importer + specifier + kind + 理由 + 单号 + owner）。**例外过期也会让门禁变红**，不接受"永久白名单"。
+  - 门禁自身的负向测试：`bun run test:module-boundary`（证明越界时真的会红）。
 - `src/pages|components|stores` 禁止从 `services/api/responseAdapter` 导入 `getApiPayload`，payload 解析收敛到 service 层。
 - pre-commit 以 `--max-warnings=0` 执行，零警告容忍。
 

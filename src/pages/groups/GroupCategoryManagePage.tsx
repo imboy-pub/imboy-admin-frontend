@@ -20,7 +20,7 @@ import {
   deleteGroupCategory,
   getGroupCategoriesPayload,
   GroupCategory,
-} from '@/modules/groups/api/enhancements'
+} from '@/modules/groups/api'
 import { getGroupDetailPayload } from '@/modules/groups/api'
 import { useAdminPermission } from '@/hooks/useAdminPermission'
 import { getErrorMessage } from '@/lib/errorUtils'
