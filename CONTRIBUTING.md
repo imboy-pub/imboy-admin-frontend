@@ -1,6 +1,6 @@
 # 贡献指南 / Contributing
 
-> **最后更新 / Last updated**: 2026-10-12
+> **最后更新 / Last updated**: 2026-12-07
 >（权威语言为简体中文 · [English](./CONTRIBUTING.en.md) · 双语规则见 [CLAUDE.md](./CLAUDE.md)）
 
 ## 开发环境
@@ -74,14 +74,21 @@ bun run test:e2e
 
 - 基座：`@eslint/js` recommended + `typescript-eslint` recommended + `eslint-plugin-react-hooks` + `eslint-plugin-react-refresh`（Vite 预设）。
 - 未使用变量：以 `_` 前缀豁免（参数、catch、解构均适用）。
-- **模块边界（重点）**：页面/组件/store 禁止深入导入 `@/modules/<domain>/内部路径`，只能从该模块声明的公共入口导入；`@/services/api/*` 领域文件同理被收口到对应 module。动态 `import()` 受同等约束（`no-restricted-syntax` 补位）。
-  - 全仓（含模块之间）由 `bun run check:module-boundary` 强制：用 TypeScript Compiler API 解析静态导入 / 动态导入 / 重导出，跨模块只允许落到 `scripts/module-boundary/manifest.json` 里该模块的 `publicEntrypoints`。同模块内部引用不受限，模块外的共享层（`src/components`、`src/services`、`src/lib` 等）按 `sharedSurfaces` 放行。
+- **模块边界（重点）**：页面/组件/store 禁止深入导入 `@/modules/<domain>/内部路径`，只能从该模块声明的公共入口导入；`@/services/api/*` 领域文件同理被收口到对应 module。
+  - **ESLint 侧仍是分阶段覆盖，不等于全仓**：`eslint.config.js` 对 `src/App.tsx`、`src/components/**`、`src/stores/**`、`src/pages/admins/**`、`src/pages/logs/**` 和 `src/pages/settings/SettingsHomePage.tsx` 执行深层导入限制，这些范围内的静态 `import` 与字面量动态 `import()`（`no-restricted-syntax` 补位）都受检查；`getApiPayload` 限制覆盖全部 `src/pages/**`、`src/components/**`、`src/stores/**`。
+  - **全仓覆盖由边界门禁提供，而非 ESLint**：`bun run check:module-boundary` 用 TypeScript Compiler API 解析全部页面、hooks、generated 文件以及模块之间的静态导入 / 动态导入 / 重导出，跨模块只允许落到 `scripts/module-boundary/manifest.json` 里该模块的 `publicEntrypoints`。同模块内部引用不受限，模块外的共享层（`src/components`、`src/services`、`src/lib` 等）按 `sharedSurfaces` 放行。
   - 规则真源是 `scripts/module-boundary/manifest.json`：新增模块必须登记，跨模块刻意保留的实现依赖必须写成精确例外（importer + specifier + kind + 理由 + 单号 + owner）。**例外过期也会让门禁变红**，不接受"永久白名单"。
   - 门禁自身的负向测试：`bun run test:module-boundary`（证明越界时真的会红）。
 - `src/pages|components|stores` 禁止从 `services/api/responseAdapter` 导入 `getApiPayload`，payload 解析收敛到 service 层。
 - pre-commit 以 `--max-warnings=0` 执行，零警告容忍。
 
 类型与架构约定（TSID/`EntityId`、分页规范、payload-first）见 [CLAUDE.md](./CLAUDE.md)。
+
+### 文件大小门禁
+
+三端统一使用生产代码 **1200 行**、测试代码 **2000 行**的单文件阈值。CI 采用变更文件 ratchet：新增超限文件阻断，历史超限文件只允许减少、不允许增长；不要求一次性拆除全部历史债务。生成代码、声明文件、vendor 和构建产物不属于手写源码门禁范围。
+
+本仓检查器：`python3 scripts/ci/check_file_size_gate.py --base <base-sha> --head <head-sha>`；边界测试：`python3 -m unittest discover -s scripts/test -p test_file_size_gate.py -v`。
 
 ## 提交与 PR
 

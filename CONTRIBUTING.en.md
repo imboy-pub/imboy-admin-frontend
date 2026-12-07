@@ -1,6 +1,6 @@
 # Contributing
 
-> **Last updated**: 2026-10-12
+> **Last updated**: 2026-12-07
 >
 > **Languages**: [简体中文](./CONTRIBUTING.md)（authoritative） | English
 
@@ -75,14 +75,21 @@ Source of truth: [eslint.config.js](./eslint.config.js). Highlights:
 
 - Base: `@eslint/js` recommended + `typescript-eslint` recommended + `eslint-plugin-react-hooks` + `eslint-plugin-react-refresh` (Vite preset).
 - Unused variables: `_` prefix exempts (params, catch, destructuring all apply).
-- **Module boundaries (key rule)**: pages/components/stores must not deep-import `@/modules/<domain>/internal paths`; only import from the public entrypoints the module declares. Likewise `@/services/api/*` domain files are funneled into their owning module. Dynamic `import()` is under the same constraint (`no-restricted-syntax` backstop).
-  - The whole repo (including module-to-module edges) is enforced by `bun run check:module-boundary`, which parses static imports, dynamic imports and re-exports with the TypeScript Compiler API and only allows cross-module targets listed in that module's `publicEntrypoints` in `scripts/module-boundary/manifest.json`. Same-module imports are unrestricted; shared layers outside modules (`src/components`, `src/services`, `src/lib`, ...) are allowed via `sharedSurfaces`.
+- **Module boundaries (key rule)**: pages/components/stores must not deep-import `@/modules/<domain>/internal paths`; only import from the public entrypoints the module declares. Likewise `@/services/api/*` domain files are funneled into their owning module.
+  - **ESLint coverage is staged, not repo-wide**: `eslint.config.js` applies the domain deep-import restriction (covering both static imports and literal dynamic `import()`, the `no-restricted-syntax` backstop) to `src/App.tsx`, `src/components/**`, `src/stores/**`, `src/pages/admins/**`, `src/pages/logs/**`, and `src/pages/settings/SettingsHomePage.tsx`. The `getApiPayload` restriction covers all `src/pages/**`, `src/components/**`, and `src/stores/**`.
+  - **Repo-wide coverage comes from the boundary gate, not ESLint**: `bun run check:module-boundary` parses static imports, dynamic imports and re-exports with the TypeScript Compiler API across every page, hook, generated file and module-to-module edge. Cross-module targets are only allowed when listed in that module's `publicEntrypoints` in `scripts/module-boundary/manifest.json`. Same-module imports are unrestricted; shared layers outside modules (`src/components`, `src/services`, `src/lib`, ...) are allowed via `sharedSurfaces`.
   - `scripts/module-boundary/manifest.json` is the single source of truth: new modules must be registered, and intentional cross-module implementation dependencies must be recorded as precise exceptions (importer + specifier + kind + reason + issue + owner). **A stale exception also fails the gate** — no permanent allowlist.
   - Negative tests for the gate itself: `bun run test:module-boundary` (proves it actually goes red on violations).
 - `src/pages|components|stores` must not import `getApiPayload` from `services/api/responseAdapter`; payload parsing is consolidated in the service layer.
 - pre-commit runs with `--max-warnings=0`; zero warnings tolerated.
 
 Type and architecture conventions (TSID/`EntityId`, pagination, payload-first): see [CLAUDE.md](./CLAUDE.md).
+
+### File-size gate
+
+All three repositories use the same single-file thresholds: **1200 lines for production source** and **2000 lines for test source**. CI applies a changed-file ratchet: new over-limit files fail; existing over-limit files may only shrink, so historical debt does not need to be removed all at once. Generated code, declaration files, vendor code, and build output are excluded from the handwritten-source gate.
+
+Run locally: `python3 scripts/ci/check_file_size_gate.py --base <base-sha> --head <head-sha>`; boundary tests: `python3 -m unittest discover -s scripts/test -p test_file_size_gate.py -v`.
 
 ## Commits & PRs
 
