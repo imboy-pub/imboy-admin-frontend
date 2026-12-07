@@ -80,6 +80,22 @@ bun run test:e2e
 
 类型与架构约定（TSID/`EntityId`、分页规范、payload-first）见 [CLAUDE.md](./CLAUDE.md)。
 
+## 文件长度门禁 / File-size ratchet
+
+TypeScript / TSX source files use the same cross-repository thresholds:
+
+- Production source: **1200 lines**.
+- Tests under `test/`, `tests/`, `__tests__/`, or named `*.test.*` / `*.spec.*`: **2000 lines**.
+- New over-limit files fail. Existing over-limit files may only shrink; changing an existing oversized file without increasing its line count is allowed.
+- Generated declaration/output files and third-party/build directories are excluded by explicit path/name rules.
+- This is a change-based per-file ratchet against the PR base, not a repository-wide rebaseline. Unchanged historical oversized files do not block unrelated changes.
+
+CI validation:
+```bash
+python3 -B -m unittest scripts.test.test_file_size_ratchet -v
+python3 scripts/checks/file_size_ratchet.py --base-ref <base-commit-sha>
+```
+
 ## 提交与 PR
 
 1. commit message 遵循约定式前缀（`feat:` / `fix:` / `test:` / `docs:` / `chore:` 等，可参考 `git log`）。
