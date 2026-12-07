@@ -74,7 +74,7 @@ bun run test:e2e
 
 - 基座：`@eslint/js` recommended + `typescript-eslint` recommended + `eslint-plugin-react-hooks` + `eslint-plugin-react-refresh`（Vite 预设）。
 - 未使用变量：以 `_` 前缀豁免（参数、catch、解构均适用）。
-- **模块边界（重点）**：页面/组件/store 禁止深入导入 `@/modules/<domain>/内部路径`，只能从 `@/modules/<domain>` 公开入口导入；`@/services/api/*` 领域文件同理被收口到对应 module。动态 `import()` 受同等约束（`no-restricted-syntax` 补位）。
+- **模块边界（重点，当前为分阶段门禁）**：`eslint.config.js` 已对 `src/App.tsx`、`src/components/**`、`src/stores/**`、`src/pages/admins/**`、`src/pages/logs/**` 和 `src/pages/settings/SettingsHomePage.tsx` 执行指定领域的深层导入限制；这些范围内的静态 `import` 与字面量动态 `import()` 都受检查。`getApiPayload` 限制覆盖全部 `src/pages/**`、`src/components/**`、`src/stores/**`。**这不是对所有页面、hooks、generated 或所有模块间依赖的全仓自动发现检查**；未纳入当前规则范围的模块边界仍需按模块公开入口约定评审，完整自动发现是后续治理项。
 - `src/pages|components|stores` 禁止从 `services/api/responseAdapter` 导入 `getApiPayload`，payload 解析收敛到 service 层。
 - pre-commit 以 `--max-warnings=0` 执行，零警告容忍。
 

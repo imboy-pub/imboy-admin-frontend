@@ -75,7 +75,7 @@ Source of truth: [eslint.config.js](./eslint.config.js). Highlights:
 
 - Base: `@eslint/js` recommended + `typescript-eslint` recommended + `eslint-plugin-react-hooks` + `eslint-plugin-react-refresh` (Vite preset).
 - Unused variables: `_` prefix exempts (params, catch, destructuring all apply).
-- **Module boundaries (key rule)**: pages/components/stores must not deep-import `@/modules/<domain>/internal paths`; only import from the `@/modules/<domain>` public entry. Likewise `@/services/api/*` domain files are funneled into their owning module. Dynamic `import()` is under the same constraint (`no-restricted-syntax` backstop).
+- **Module boundaries (key rule; staged enforcement today)**: `eslint.config.js` applies domain deep-import restrictions to `src/App.tsx`, `src/components/**`, `src/stores/**`, `src/pages/admins/**`, `src/pages/logs/**`, and `src/pages/settings/SettingsHomePage.tsx`. Both static imports and literal dynamic `import()` are checked in those scopes. The `getApiPayload` restriction covers all `src/pages/**`, `src/components/**`, and `src/stores/**`. **This is not yet an auto-discovered repository-wide check for every page, hook, generated file, or cross-module dependency**; module boundaries outside the configured scopes still require review against each module's public entry. Full auto-discovery remains follow-up governance work.
 - `src/pages|components|stores` must not import `getApiPayload` from `services/api/responseAdapter`; payload parsing is consolidated in the service layer.
 - pre-commit runs with `--max-warnings=0`; zero warnings tolerated.
 

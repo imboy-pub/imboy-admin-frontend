@@ -22,12 +22,10 @@ export default defineConfig([
     rules: {
       'react-refresh/only-export-components': 'off',
       'react-hooks/incompatible-library': 'off',
-      'no-unused-vars': ['error', {
-        argsIgnorePattern: '^_',
-        caughtErrorsIgnorePattern: '^_',
-        varsIgnorePattern: '^_',
-        destructuredArrayIgnorePattern: '^_',
-      }],
+      // TypeScript files use the type-aware extension rule only. Running the
+      // core rule alongside it duplicates unused-variable diagnostics.
+      // Keep this single-source configuration aligned with typescript-eslint.
+      'no-unused-vars': 'off',
       '@typescript-eslint/no-unused-vars': ['error', {
         args: 'all',
         argsIgnorePattern: '^_',
