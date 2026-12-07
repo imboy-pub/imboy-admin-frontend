@@ -11,8 +11,10 @@ diffs are errors, never an empty PASS.
 from __future__ import annotations
 
 import argparse
+import os
 import subprocess
 import sys
+from collections.abc import Iterator
 from pathlib import PurePosixPath
 
 PRODUCTION_LIMIT = 1200
@@ -22,8 +24,8 @@ TEST_DIRS = {"test", "tests", "__tests__", "e2e", "playwright"}
 EXCLUDED_PARTS = {"node_modules", "dist", "coverage", "vendor", "generated"}
 
 
-def run_git(*args: str, check: bool = True) -> subprocess.CompletedProcess[bytes]:
-    return subprocess.run(["git", *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=check)
+def run_git(*args: str) -> subprocess.CompletedProcess[bytes]:
+    return subprocess.run(["git", *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
 
 
 def is_source_file(path: str) -> bool:
@@ -65,16 +67,24 @@ def evaluate_change(path: str, old_lines: int | None, new_lines: int) -> str | N
     return None
 
 
-def changed_paths(base: str, head: str) -> list[str]:
-    result = run_git("diff", "--name-only", "-z", "--diff-filter=ACMR", f"{base}...{head}", "--", "src", "e2e", "tests", "playwright")
-    return [item.decode("utf-8") for item in result.stdout.split(b"\0") if item]
+def changed_paths(base: str, head: str) -> Iterator[tuple[str | None, str]]:
+    data = run_git(
+        "diff", "--name-status", "-z", "--find-renames", "--diff-filter=AMRT",
+        base, head, "--", "src", "e2e", "tests", "playwright",
+    ).stdout
+    if data and not data.endswith(b"\0"):
+        raise RuntimeError("incomplete git diff record")
+    fields = iter(data.split(b"\0")[:-1])
+    for status in fields:
+        path = os.fsdecode(next(fields))
+        if status.startswith(b"R"):
+            yield path, os.fsdecode(next(fields))
+        else:
+            yield None if status == b"A" else path, path
 
 
-def content_at(revision: str, path: str) -> bytes | None:
-    exists = run_git("cat-file", "-e", f"{revision}:{path}", check=False)
-    if exists.returncode != 0:
-        return None
-    return run_git("show", f"{revision}:{path}").stdout
+def content_at(revision: str, path: str) -> bytes:
+    return run_git("cat-file", "blob", f"{revision}:{path}").stdout
 
 
 def main() -> int:
@@ -84,20 +94,17 @@ def main() -> int:
     args = parser.parse_args()
 
     try:
-        run_git("rev-parse", "--verify", f"{args.base}^{{commit}}")
-        run_git("rev-parse", "--verify", f"{args.head}^{{commit}}")
-        paths = changed_paths(args.base, args.head)
+        base = run_git("rev-parse", "--verify", "--end-of-options", f"{args.base}^{{commit}}").stdout.decode().strip()
+        head = run_git("rev-parse", "--verify", "--end-of-options", f"{args.head}^{{commit}}").stdout.decode().strip()
         violations: list[str] = []
         checked = 0
-        for path in paths:
+        for old_path, path in changed_paths(base, head):
             if not is_source_file(path):
                 continue
-            new_data = content_at(args.head, path)
-            if new_data is None:
-                raise RuntimeError(f"changed source missing at head revision: {path}")
-            old_data = content_at(args.base, path)
-            old_lines = line_count(old_data) if old_data is not None else None
-            new_lines = line_count(new_data)
+            old_lines = None
+            if old_path and is_source_file(old_path) and limit_for(old_path) == limit_for(path):
+                old_lines = line_count(content_at(base, old_path))
+            new_lines = line_count(content_at(head, path))
             checked += 1
             violation = evaluate_change(path, old_lines, new_lines)
             if violation:
@@ -110,7 +117,7 @@ def main() -> int:
             return 1
         print("PASS: no new over-limit source files and no growth in existing over-limit files")
         return 0
-    except (subprocess.CalledProcessError, RuntimeError) as exc:
+    except (subprocess.CalledProcessError, OSError, RuntimeError) as exc:
         detail = getattr(exc, "stderr", b"")
         if detail:
             print(detail.decode("utf-8", errors="replace"), file=sys.stderr)

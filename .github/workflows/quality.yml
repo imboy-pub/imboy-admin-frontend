@@ -76,9 +76,27 @@ jobs:
 
       - name: Check changed source files
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: python3 scripts/ci/check_file_size_gate.py --base "$BASE_SHA" --head "$HEAD_SHA"
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          if [[ $(git rev-parse HEAD) != "$GITHUB_SHA" ]]; then
+            echo "BLOCKED: checkout differs from the event commit" >&2
+            exit 2
+          fi
+          case "$GITHUB_EVENT_NAME" in
+            pull_request)
+              BASE_SHA=$PR_BASE_SHA
+              if [[ $(git show -s --format=%P HEAD) != "$BASE_SHA $PR_HEAD_SHA" ]]; then
+                echo "BLOCKED: checkout parents differ from the PR base and head" >&2
+                exit 2
+              fi
+              ;;
+            push) BASE_SHA=$PUSH_BEFORE ;;
+            workflow_dispatch) BASE_SHA=$(git rev-parse HEAD^1) ;;
+          esac
+          python3 scripts/ci/check_file_size_gate.py --base "$BASE_SHA" --head HEAD
 
   # ----------------------------------------------------------------
   # 2) Secrets — gitleaks (含自定义 admin-tsid-numeric-misuse 规则)

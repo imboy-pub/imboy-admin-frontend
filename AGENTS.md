@@ -127,6 +127,7 @@ interface User {
 - 测试代码：单文件最多 **2000 行**。
 - 测试文件按 `.test.*` / `.spec.*`、`test/`、`tests/`、`__tests__/`、`e2e/`、`playwright/` 分类。
 - CI 对 PR / push 的变更文件执行逐文件 ratchet：新增超限文件阻断；历史已超限文件只允许减少，不允许增长；未变更的历史债务不要求在本 PR 一次性清偿。
+- PR 比较测试合并提交与其第一父提交。Git 识别的同类别改名沿用旧文件行数，跨类别改名按目标类别的新文件检查。 / PRs compare the test merge against its first parent. A detected rename inherits the prior count only within the same limit class.
 - `src/generated/`、声明文件、vendor、构建产物不纳入手写源码门禁。
 - 行数只是复杂度信号；超过职责边界、状态复杂度或依赖复杂度的文件，即使未超限也应拆分评审。
 
