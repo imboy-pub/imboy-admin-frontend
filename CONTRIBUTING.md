@@ -1,6 +1,6 @@
 # 贡献指南 / Contributing
 
-> **最后更新 / Last updated**: 2026-10-12
+> **最后更新 / Last updated**: 2026-12-07
 >（权威语言为简体中文 · [English](./CONTRIBUTING.en.md) · 双语规则见 [CLAUDE.md](./CLAUDE.md)）
 
 ## 开发环境
@@ -79,6 +79,12 @@ bun run test:e2e
 - pre-commit 以 `--max-warnings=0` 执行，零警告容忍。
 
 类型与架构约定（TSID/`EntityId`、分页规范、payload-first）见 [CLAUDE.md](./CLAUDE.md)。
+
+### 文件大小门禁
+
+三端统一使用生产代码 **1200 行**、测试代码 **2000 行**的单文件阈值。CI 采用变更文件 ratchet：新增超限文件阻断，历史超限文件只允许减少、不允许增长；不要求一次性拆除全部历史债务。生成代码、声明文件、vendor 和构建产物不属于手写源码门禁范围。
+
+本仓检查器：`python3 scripts/ci/check_file_size_gate.py --base <base-sha> --head <head-sha>`；边界测试：`python3 -m unittest discover -s scripts/test -p test_file_size_gate.py -v`。
 
 ## 提交与 PR
 
