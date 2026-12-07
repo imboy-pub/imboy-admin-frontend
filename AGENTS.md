@@ -2,7 +2,7 @@
 
 # IMBoy Admin Frontend - AI 上下文文档 / AI Context Document
 
-> **最后更新 / Last updated**: 2026-11-11（校准头部日期；正文上次对齐 2026-11-06 CI 门禁/依赖版本与 /api/adm 契约事实）
+> **最后更新 / Last updated**: 2026-12-07（增加三端统一文件大小门禁 1200/2000）
 > **技术栈 / Stack**: React 19.3 + TypeScript + Vite + Radix UI + Zustand + TanStack Query/Table
 > **包管理 / Package manager**: bun
 > **测试 / Testing**: `bun run test`（= `bun test --isolate`，unit）+ Playwright (E2E)
@@ -120,6 +120,17 @@ interface User {
 - 所有 TSID 字段必须使用 `EntityId`，不直接写 `string`
 - 不要用 `Number(id)` 或 `parseInt(id)` 处理 TSID
 - 详见：`../imboy/docs/reference/tsid-field-convention.md`
+
+### 文件大小门禁（跨端统一）
+
+- 生产代码：单文件最多 **1200 行**。
+- 测试代码：单文件最多 **2000 行**。
+- 测试文件按 `.test.*` / `.spec.*`、`test/`、`tests/`、`__tests__/`、`e2e/`、`playwright/` 分类。
+- CI 对 PR / push 的变更文件执行逐文件 ratchet：新增超限文件阻断；历史已超限文件只允许减少，不允许增长；未变更的历史债务不要求在本 PR 一次性清偿。
+- `src/generated/`、声明文件、vendor、构建产物不纳入手写源码门禁。
+- 行数只是复杂度信号；超过职责边界、状态复杂度或依赖复杂度的文件，即使未超限也应拆分评审。
+
+规则实现：`scripts/ci/check_file_size_gate.py`；边界测试：`scripts/test/test_file_size_gate.py`；CI：`.github/workflows/quality.yml`。
 
 ### 命令参考
 

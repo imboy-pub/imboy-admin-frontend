@@ -1,6 +1,6 @@
 # Contributing
 
-> **Last updated**: 2026-10-12
+> **Last updated**: 2026-12-07
 >
 > **Languages**: [简体中文](./CONTRIBUTING.md)（authoritative） | English
 
@@ -80,6 +80,12 @@ Source of truth: [eslint.config.js](./eslint.config.js). Highlights:
 - pre-commit runs with `--max-warnings=0`; zero warnings tolerated.
 
 Type and architecture conventions (TSID/`EntityId`, pagination, payload-first): see [CLAUDE.md](./CLAUDE.md).
+
+### File-size gate
+
+All three repositories use the same single-file thresholds: **1200 lines for production source** and **2000 lines for test source**. CI applies a changed-file ratchet: new over-limit files fail; existing over-limit files may only shrink, so historical debt does not need to be removed all at once. Generated code, declaration files, vendor code, and build output are excluded from the handwritten-source gate.
+
+Run locally: `python3 scripts/ci/check_file_size_gate.py --base <base-sha> --head <head-sha>`; boundary tests: `python3 -m unittest discover -s scripts/test -p test_file_size_gate.py -v`.
 
 ## Commits & PRs
 
