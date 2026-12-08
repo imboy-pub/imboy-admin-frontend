@@ -16,7 +16,7 @@ export function isCoverageFile(file) { return COVERAGE_RE.test(file.replaceAll('
 
 export function changedFiles(root, base, head) {
   const raw = git(root, 'diff', '--name-status', '-z', '--find-renames', `${base}...${head}`);
-  const fields = raw.split('\\0').filter(Boolean);
+  const fields = raw.split('\0').filter(Boolean);
   const out = [];
   for (let i = 0; i < fields.length;) {
     const status = fields[i++];
@@ -58,7 +58,7 @@ export function audit(root, base, head, eventPath) {
   let removedAssertion = false;
   if (modified.length) {
     const diff = git(root, 'diff', '--unified=0', `${base}...${head}`, '--', ...modified.map(x => x.file));
-    removedAssertion = diff.split('\\n').some(line =>
+    removedAssertion = diff.split('\n').some(line =>
       /^-(?!-).*\b(?:expect|assert|toBe|toEqual|toHaveBeenCalled|it|test|describe|test\.skip|it\.skip)\s*[.(]/.test(line));
   }
   if (deleted.length || coverage.length || removedAssertion) {
