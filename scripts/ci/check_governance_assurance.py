@@ -153,7 +153,7 @@ def audit_gitcode_workflow(root: Path) -> list[str]:
     jobs = workflow.get("jobs") if isinstance(workflow, dict) else None
     if not isinstance(jobs, dict):
         return ["BLOCKED: GitCode quality workflow has no jobs mapping"]
-    required = {"lint-and-test", "governance-assurance"}
+    required = {"lint-and-test", "file-size-ratchet", "governance-assurance"}
     errors: list[str] = []
     for name in sorted(required):
         job = jobs.get(name)
@@ -168,13 +168,18 @@ def audit_gitcode_workflow(root: Path) -> list[str]:
             continue
         commands = "\n".join(str(step.get("run", "")) for step in steps if isinstance(step, dict))
         if name == "governance-assurance":
-            for required_command in (
+            required_commands = (
                 "test_governance_assurance.py",
                 "check_governance_assurance.py",
                 "ATOMGIT_EVENT_PATH",
-            ):
-                if required_command not in commands and required_command not in file.read_text(encoding="utf-8"):
-                    errors.append(f"GitCode governance-assurance is missing {required_command}")
+            )
+        elif name == "file-size-ratchet":
+            required_commands = ("check_file_size_gate.py", "1200", "2000", "ATOMGIT_EVENT_PATH")
+        else:
+            required_commands = ()
+        for required_command in required_commands:
+            if required_command not in commands and required_command not in file.read_text(encoding="utf-8"):
+                errors.append(f"GitCode {name} is missing {required_command}")
         for index, step in enumerate(steps):
             if not isinstance(step, dict):
                 errors.append(f"GitCode {name}: malformed step {index}")
