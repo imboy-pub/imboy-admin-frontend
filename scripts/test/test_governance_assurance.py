@@ -33,6 +33,73 @@ class AdminGovernanceAssuranceTests(unittest.TestCase):
         head = subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"], text=True).strip()
         return tmp, root, base, head
 
+    def test_required_workflow_audit_rejects_missing_security_and_e2e_jobs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            workflows = root / ".github/workflows"
+            workflows.mkdir(parents=True)
+            (workflows / "quality.yml").write_text(
+                "jobs:\n"
+                "  react-lint:\n    steps:\n      - run: bun run lint\n"
+                "  governance-adapter:\n    steps:\n      - run: node audit.mjs\n"
+                "  file-size-ratchet:\n    steps:\n      - run: python gate.py\n"
+                "  secrets-scan:\n    steps:\n      - run: gitleaks detect\n",
+                encoding="utf-8",
+            )
+            (workflows / "ci.yml").write_text(
+                "jobs:\n"
+                "  lint-and-build:\n    steps:\n      - run: bun run check\n"
+                "  docker-images:\n    steps:\n      - run: docker build .\n"
+                "  dco-check:\n    steps:\n      - run: git log\n",
+                encoding="utf-8",
+            )
+            (workflows / "security-scan.yml").write_text(
+                "jobs:\n"
+                "  semgrep:\n    steps:\n      - run: semgrep scan .\n"
+                "  trivy:\n    steps:\n      - run: trivy fs .\n",
+                encoding="utf-8",
+            )
+            (workflows / "admin-e2e.yml").write_text("jobs: {}\n", encoding="utf-8")
+            errors = gate.audit_required_workflows(root)
+            self.assertTrue(any("security-scan" in item and "mandatory job missing" in item for item in errors), errors)
+            self.assertTrue(any("admin-e2e.yml/e2e" in item for item in errors), errors)
+
+    def test_required_workflow_audit_rejects_bypasses(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            workflows = root / ".github/workflows"
+            workflows.mkdir(parents=True)
+            definitions = {
+                "quality.yml": {
+                    "react-lint": "bun run lint || true",
+                    "governance-adapter": "node audit.mjs",
+                    "file-size-ratchet": "python gate.py",
+                    "secrets-scan": "gitleaks detect",
+                },
+                "ci.yml": {
+                    "lint-and-build": "bun run check",
+                    "docker-images": "docker build .",
+                    "dco-check": "git log",
+                },
+                "security-scan.yml": {
+                    "semgrep": "semgrep scan .",
+                    "trivy": "trivy fs .",
+                    "security-scan": "echo scanners completed",
+                },
+                "admin-e2e.yml": {"e2e": "playwright test"},
+            }
+            for filename, jobs in definitions.items():
+                body = "jobs:\n"
+                for name, command in jobs.items():
+                    body += f"  {name}:\n"
+                    if filename == "ci.yml" and name == "docker-images":
+                        body += "    continue-on-error: true\n"
+                    body += f"    steps:\n      - run: {command}\n"
+                (workflows / filename).write_text(body, encoding="utf-8")
+            errors = gate.audit_required_workflows(root)
+            self.assertTrue(any("shell success fallback" in item for item in errors), errors)
+            self.assertTrue(any("job-level continue-on-error" in item for item in errors), errors)
+
     def test_vitest_and_playwright_assertion_removals_are_detected(self):
         for assertion in (
             "    expect(actual).toBe(expected);\n",
