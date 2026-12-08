@@ -130,6 +130,19 @@ class AdminGovernanceAssuranceTests(unittest.TestCase):
                 finally:
                     tmp.cleanup()
 
+    def test_assertion_removals_in_non_test_source_are_ignored(self):
+        tmp, root, base, head = self.git_fixture(
+            "export function render() { return 'toBe removed'; }\\n",
+            "export function render() { return 'unchanged'; }\\n",
+            filename="src/features/foo.ts",
+        )
+        try:
+            self.assertFalse(gate.removed_test_assurance(
+                root, base, head, [("M", "src/features/foo.ts")]
+            ))
+        finally:
+            tmp.cleanup()
+
     def test_assertion_lookalikes_in_comments_and_strings_are_ignored(self):
         before = (
             "it('renders', () => {\n"
