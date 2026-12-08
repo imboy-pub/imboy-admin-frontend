@@ -24,8 +24,8 @@ ASSERTION = re.compile(
     r"|\bassert\.(?:equal|deepEqual|strictEqual|notEqual|notDeepEqual|ok|throws|rejects|match)\s*\("
     r"|\b(?:it|test|describe)\.(?:skip|only|todo)\s*\("
     r"|\b(?:test|it|describe)\s*\([^,\n]*,\s*\{\s*skip\s*:"
-    r"|\b(?:toBe|toEqual|toStrictEqual|toContain|toThrow|toHaveBeenCalled|"
-    r"toHaveBeenCalledWith|toMatch|toBeTruthy|toBeFalsy)\s*\("
+    r"|\bto[A-Z][A-Za-z0-9_]*\s*\("
+    r"|\bassert\.[A-Za-z_$][A-Za-z0-9_$]*\s*\("
     r")"
 )
 
@@ -148,6 +148,16 @@ def is_baseline(path: str) -> bool:
     )
 
 
+def contains_removed_assertion(line: str) -> bool:
+    """Match assertion APIs in code while ignoring ordinary comments and quoted strings."""
+    code = re.sub(
+        r"""(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|//.*$|/\*.*?\*/""",
+        " ",
+        line,
+    )
+    return bool(ASSERTION.search(code))
+
+
 def removed_test_assurance(root: Path, base: str, head: str,
                            changes: list[tuple[str, str]]) -> bool:
     modified = [path for status, path in changes if status == "M" and is_test(path)]
@@ -155,7 +165,7 @@ def removed_test_assurance(root: Path, base: str, head: str,
         return False
     diff = run_git(root, "diff", "--unified=0", f"{base}...{head}", "--", *modified).decode("utf-8")
     return any(
-        line.startswith("-") and not line.startswith("---") and ASSERTION.search(line[1:])
+        line.startswith("-") and not line.startswith("---") and contains_removed_assertion(line[1:])
         for line in diff.splitlines()
     )
 
