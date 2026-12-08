@@ -367,13 +367,20 @@ def main() -> int:
         "pull_request", "pull_request_target", "merge_request",
         "merge_request_target", "mr", "pull request",
     }
-    if not pr_event and not event_path:
+    if not pr_event and event_name in {"push", "workflow_dispatch", "schedule", "scheduler", "push_hook"}:
         if workflow_errors:
             for error in workflow_errors:
                 print(f"FAIL: {error}")
             return 1
         print("Admin governance assurance gate: skipped (non-PR event; workflow wiring audited).")
         return 0
+    if not pr_event and not event_path:
+        if workflow_errors:
+            for error in workflow_errors:
+                print(f"FAIL: {error}")
+            return 1
+        print("BLOCKED: event type is unknown and no event payload is available.")
+        return 1
     if not event_path:
         print("BLOCKED: PR event payload path is required (GITHUB_EVENT_PATH/ATOMGIT_EVENT_PATH).")
         return 1
