@@ -22,6 +22,7 @@ TEST_DIRS = {"test", "tests", "__tests__", "e2e", "playwright"}
 ASSERTION = re.compile(
     r"(?:"
     r"\b(?:expect|expectTypeOf|assert|assertType|fail)\s*\("
+    r"|\bassert\.(?:equal|deepEqual|strictEqual|notEqual|notDeepEqual|ok|throws|rejects|match)\s*\("
     r"|\b(?:it|test|describe)\.(?:skip|only|todo)\s*\("
     r"|\b(?:test|it|describe)\s*\([^,\n]*,\s*\{\s*skip\s*:"
     r"|\b(?:toBe|toEqual|toStrictEqual|toContain|toThrow|toHaveBeenCalled|"
@@ -74,6 +75,8 @@ def is_test(path: str) -> bool:
 
 def is_baseline(path: str) -> bool:
     normalized = path.replace("\\", "/")
+    if normalized == LEDGER:
+        return False
     name = PurePosixPath(normalized).name.lower()
     return (
         normalized in PROTECTED_BASELINES
