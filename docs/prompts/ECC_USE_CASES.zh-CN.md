@@ -730,6 +730,8 @@ $product-capability $orch-add-feature $react-patterns $tdd-workflow
 二维码登录必须区分 qr_token 与一次性 session_token：qr_token 只用于展示/取消，session_token 仅按 SeatApiClient allowlist 进入 status/subscribe 查询；SSE 优先，失败后按既定 2 秒轮询 fallback；confirmed 只消费一次 JWT，JWT 只进入内存 vault，不写 localStorage/sessionStorage，不进入日志。expired/cancelled/unauthorized 必须清理监听、timer 和本地会话。
 
 工作台收到 seat.changed revoked 或 401/403 时必须 fail-closed：撤销写入口、清会话或只读降级；网络重连和 SSE 恢复不能恢复授权，必须等待新的有效授权事实。先定义状态机、接口、权限和异常恢复，再写失败测试并实施最小差异。不得将真实 JWT、真实用户账号或生产坐席数据放入 fixture。
+
+专项验收补充：不得把合成 token 的测试说成真实账号验收；真实扫码、凭证和失权恢复须按实际环境单独验证。
 ```
 
 **B · 优化现有功能 / 新模型复审旧 AI 代码 · `brownfield-retrospective` + `react-patterns` + `react-testing` + `tdd-workflow` + `verification-loop`**
