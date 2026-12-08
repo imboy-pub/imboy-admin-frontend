@@ -142,6 +142,21 @@ class AdminGovernanceAssuranceTests(unittest.TestCase):
             x["name"] for x in gate.normalize_pr_event(payload)["pull_request"]["labels"]
         })
 
+    def test_atomgit_non_pr_event_does_not_require_pr_approval_payload(self):
+        self.assertEqual(
+            ("", ""),
+            gate.event_revisions({"ref": "refs/heads/main", "after": "b" * 40}),
+        )
+
+    def test_gitcode_workflow_requires_governance_job(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            workflow = root / ".gitcode/workflows/quality.yml"
+            workflow.parent.mkdir(parents=True)
+            workflow.write_text("jobs:\n  lint-and-test:\n    steps:\n      - run: bun test\n", encoding="utf-8")
+            errors = gate.audit_gitcode_workflow(root)
+            self.assertTrue(any("governance-assurance" in item for item in errors), errors)
+
     def test_vitest_and_playwright_assertion_removals_are_detected(self):
         for assertion in (
             "    expect(actual).toBe(expected);\n",
