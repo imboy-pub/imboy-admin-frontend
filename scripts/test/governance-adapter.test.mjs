@@ -21,6 +21,37 @@ describe('Admin GOV-V2 NEW-06/07/08 adapter', () => {
     try { assert.match(auditWorkflow(root).join('\n'), /workflow missing/); }
     finally { fs.rmSync(root, { recursive: true, force: true }); }
   });
+  it('rejects bypasses and masked failures in mandatory jobs', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'admin-gov-'));
+    try {
+      const file = path.join(root, '.github/workflows/quality.yml');
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, [
+        'jobs:',
+        '  react-lint:',
+        '    steps:',
+        '      - name: Module boundary gate (#177)',
+        '        run: bun run check:module-boundary',
+        '      - name: Module boundary gate negative tests (#177)',
+        '        run: bun run test:module-boundary',
+        '      - run: bun run lint || true',
+        '  file-size-ratchet:',
+        '    continue-on-error: true',
+        '    steps:',
+        '      - run: echo ok',
+        '  secrets-scan:',
+        '    steps:',
+        '      - run: echo ok',
+        '  governance-adapter:',
+        '    steps:',
+        '      - run: node --test scripts/test/governance-adapter.test.mjs',
+        '      - run: node scripts/governance/check-governance-adapter.mjs',
+      ].join(String.fromCharCode(10)));
+      const errors = auditWorkflow(root).join(String.fromCharCode(10));
+      assert.match(errors, /shell success fallback/);
+      assert.match(errors, /continue-on-error bypass/);
+    } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  });
   it('requires all existing mandatory gates to remain declared', () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'admin-gov-'));
     try {
