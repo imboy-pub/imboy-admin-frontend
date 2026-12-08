@@ -1,0 +1,161 @@
+"""Regression tests for Admin test assurance and baseline approval controls."""
+import importlib.util
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+SPEC = importlib.util.spec_from_file_location(
+    "admin_governance", ROOT / "scripts/ci/check_governance_assurance.py"
+)
+gate = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(gate)
+
+
+class AdminGovernanceAssuranceTests(unittest.TestCase):
+    def git_fixture(self, before: str, after: str, filename: str = "src/features/foo.test.tsx"):
+        tmp = tempfile.TemporaryDirectory()
+        root = Path(tmp.name)
+        subprocess.run(["git", "init", "-q", str(root)], check=True)
+        subprocess.run(["git", "-C", str(root), "config", "user.name", "GOV Test"], check=True)
+        subprocess.run(["git", "-C", str(root), "config", "user.email", "gov@example.invalid"], check=True)
+        path = root / filename
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(before, encoding="utf-8")
+        subprocess.run(["git", "-C", str(root), "add", "."], check=True)
+        subprocess.run(["git", "-C", str(root), "commit", "-qm", "base"], check=True)
+        base = subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"], text=True).strip()
+        path.write_text(after, encoding="utf-8")
+        subprocess.run(["git", "-C", str(root), "add", "."], check=True)
+        subprocess.run(["git", "-C", str(root), "commit", "-qm", "change"], check=True)
+        head = subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"], text=True).strip()
+        return tmp, root, base, head
+
+    def test_vitest_and_playwright_assertion_removals_are_detected(self):
+        for assertion in (
+            "    expect(actual).toBe(expected);\n",
+            "    expect(actual).toEqual(expected);\n",
+            "    expectTypeOf(actual).toMatchTypeOf(expected);\n",
+            "    assert.equal(actual, expected);\n",
+            "    expect(page).toHaveURL('/home');\n",
+            "    test.skip('not ready', () => {});\n",
+            "    it.only('focused test', () => {});\n",
+        ):
+            with self.subTest(assertion=assertion):
+                tmp, root, base, head = self.git_fixture(
+                    "it('renders', () => {\n" + assertion + "});\n",
+                    "it('renders', () => {});\n",
+                )
+                try:
+                    self.assertTrue(gate.removed_test_assurance(
+                        root, base, head, [("M", "src/features/foo.test.tsx")]
+                    ), assertion)
+                finally:
+                    tmp.cleanup()
+
+    def test_test_file_patterns_cover_src_and_playwright(self):
+        for path in (
+            "src/pages/Foo.test.tsx", "src/pages/Foo.spec.ts",
+            "tests/unit/foo.test.ts", "e2e/login.spec.ts",
+            "playwright/auth.spec.ts",
+        ):
+            with self.subTest(path=path):
+                self.assertTrue(gate.is_test(path))
+
+    def test_test_assurance_requires_approval_label_and_rationale(self):
+        errors = gate.validate(
+            Path("."), [("M", "src/foo.test.tsx")], {"pull_request": {}},
+            "a", "b", True,
+        )
+        self.assertTrue(any("test-assurance-approved" in error for error in errors), errors)
+        self.assertTrue(any("Test assurance rationale" in error for error in errors), errors)
+
+    def test_approved_test_assurance_change_passes(self):
+        event = {"pull_request": {
+            "labels": [{"name": "test-assurance-approved"}],
+            "body": "Test assurance rationale: replaced with stronger assertions.",
+        }}
+        self.assertEqual([], gate.validate(
+            Path("."), [("M", "src/foo.test.tsx")], event, "a", "b", True
+        ))
+
+    def test_admin_ratchet_policy_files_are_protected(self):
+        for path in (
+            ".gitleaks.toml",
+            ".github/workflows/quality.yml",
+            ".gitcode/workflows/quality.yml",
+            "scripts/ci/check_file_size_gate.py",
+        ):
+            with self.subTest(path=path):
+                self.assertTrue(gate.is_baseline(path))
+
+    def test_baseline_change_requires_label_and_exact_record(self):
+        path = ".gitleaks.toml"
+        tmp, root, base, head = self.git_fixture("old\n", "new\n", path)
+        try:
+            before = gate.blob_sha(root, base, path)
+            after = gate.blob_sha(root, head, path)
+            ledger = root / gate.LEDGER
+            ledger.parent.mkdir(parents=True)
+            ledger.write_text(yaml.safe_dump({
+                "schema_version": 2,
+                "records": [{
+                    "id": "ADMIN-BASELINE-001",
+                    "files": [path],
+                    "reason": "reviewed allowlist change",
+                    "linked_issue": "#1",
+                    "owner": "admin",
+                    "reviewer": "maintainer",
+                    "before_commit_sha": base,
+                    "before_blob_shas": {path: before},
+                    "after_blob_shas": {path: after},
+                    "generated_by": "pinned gitleaks configuration review",
+                    "summary": "updated one reviewed allowlist entry",
+                }],
+            }), encoding="utf-8")
+            event = {"pull_request": {
+                "labels": [{"name": "ratchet-baseline-approved"}],
+                "body": "Baseline change record: ADMIN-BASELINE-001",
+            }}
+            self.assertEqual([], gate.validate_baseline_record(
+                root, {path}, "Baseline change record: ADMIN-BASELINE-001", base, head
+            ))
+            self.assertEqual([], gate.validate(root, [("M", path)], event, base, head, False))
+        finally:
+            tmp.cleanup()
+
+    def test_baseline_ledger_cannot_change_alone(self):
+        errors = gate.validate(
+            Path("."), [("M", gate.LEDGER)], {"pull_request": {}}, "a", "b", False
+        )
+        self.assertTrue(any("ledger cannot change without" in error for error in errors), errors)
+
+    def test_baseline_record_rejects_mismatched_blob_sha(self):
+        path = ".gitleaks.toml"
+        tmp, root, base, head = self.git_fixture("old\n", "new\n", path)
+        try:
+            ledger = root / gate.LEDGER
+            ledger.parent.mkdir(parents=True)
+            ledger.write_text(yaml.safe_dump({
+                "schema_version": 2,
+                "records": [{
+                    "id": "ADMIN-BASELINE-002", "files": [path],
+                    "reason": "reason", "linked_issue": "#2", "owner": "admin",
+                    "reviewer": "maintainer", "before_commit_sha": base,
+                    "before_blob_shas": {path: gate.blob_sha(root, base, path)},
+                    "after_blob_shas": {path: "a" * 40},
+                    "generated_by": "pinned tool", "summary": "summary",
+                }],
+            }), encoding="utf-8")
+            errors = gate.validate_baseline_record(
+                root, {path}, "Baseline change record: ADMIN-BASELINE-002", base, head
+            )
+            self.assertTrue(any("does not match" in error for error in errors), errors)
+        finally:
+            tmp.cleanup()
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
