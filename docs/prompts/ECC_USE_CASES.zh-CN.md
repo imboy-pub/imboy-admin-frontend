@@ -662,6 +662,8 @@ $product-capability $orch-add-feature $react-patterns $tdd-workflow
 能力策略只能使用已定义枚举：knowledge.mode off/on_demand/required，source all/faq/group_rule，max_context_bytes；group_reply.mode off/mention_only；proactive.mode off/welcome_only 与 daily_limit。知识库配置必须保留后端 8000 字节限制和整组拒绝语义；知识注入不得进入 E2EE 会话。Onboarding 配置要区分启用状态、欢迎 Agent、默认频道、欢迎模板和 LLM 开关，不得凭 UI 推断后端行为。
 
 所有 EntityId/TSID 以 string 处理；保持 responseAdapter、query invalidation、RBAC、分页和旧接口兼容。先写失败测试，再按现有页面/模块结构实现最小差异。涉及 Prompt/知识数据权限、实际 LLM 行为、隐私或 E2EE 边界变化时先提出方案，不得把管理台配置保存成功宣传成模型回答已验收。
+
+专项验收补充：不得将“配置保存成功”写成“模型回答质量通过”；真实模型行为必须独立验证。
 ```
 
 **B · 优化现有功能 / 新模型复审旧 AI 代码 · `brownfield-retrospective` + `react-patterns` + `react-testing` + `tdd-workflow` + `verification-loop`**
