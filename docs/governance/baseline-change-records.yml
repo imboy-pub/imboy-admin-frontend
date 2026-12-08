@@ -1,0 +1,16 @@
+schema_version: 2
+records:
+  - id: ADMIN-GITCODE-GOV-V2-001
+    files:
+      - .gitcode/workflows/quality.yml
+    reason: "Wire GitCode GOV-V2 approval enforcement to the documented AtomGit PR event payload and fail closed when approval context or provenance is incomplete."
+    linked_issue: "#188"
+    owner: "admin-maintainers"
+    reviewer: "independent-maintainer-review-required"
+    before_commit_sha: 6f8b06c773814a1542d942114af2a7d966a8f5f0
+    before_blob_shas:
+      .gitcode/workflows/quality.yml: ece0d2f432679765dd88461009666a8f069ab581
+    after_blob_shas:
+      .gitcode/workflows/quality.yml: f05810f2175c3492a63e8f4e07fecae32f106c38
+    generated_by: "manual GitCode GOV-V2 parity update; AtomGit runtime/event schema cross-checked against official documentation"
+    summary: "Added a dedicated GitCode governance-assurance job, full-history checkout, pinned PyYAML, regression tests, and AtomGit event payload validation."
