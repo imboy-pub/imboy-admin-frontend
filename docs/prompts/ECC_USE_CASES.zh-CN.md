@@ -1,6 +1,6 @@
 # IMBoy ECC 使用案例 / Admin
 
- > 本文是可直接复制到 Codex 会话的 ECC 使用案例库。每个案例均可独立复制，以 `$skill-name` 开头。原 72 个工程案例各提供一个提示词；新增功能场景提供 A 新增功能、B 优化现有功能、C 测试现有功能三个独立提示词。
+ > 本文是可直接复制到 Codex 会话的 ECC 使用案例库。每个案例均可独立复制，以 `$skill-name` 开头。A 新增功能、B 优化现有功能、C 测试现有功能三个档位统一采用全栈业务交付标准；C 档另支持前后端联调、仅前端、仅后端三种测试模式。各案例保留领域专项要求和仓库技术约束。
 >
 > **使用约定**
 > - 在已安装 ECC 的 Codex 会话中，复制单个案例的完整代码块执行。
@@ -10,6 +10,8 @@
 > - 默认不得 commit、push、合并、部署、执行生产写入或接触真实用户数据；需要时另行授权。
 > - 不得通过删除/弱化测试、扩大 skip、关闭门禁或伪造证据制造 PASS。
 > - 报告实际执行的命令、退出码、结果、未执行项和证据位置；未执行不得声称通过。
+- A/B 档必须覆盖 Backend、Flutter、Admin 的业务链路、接口/数据契约、联调和验收；只修改确有必要的仓库，但评估所有实际消费者。
+- C 档必须明确选择前后端联调测试、仅前端测试或仅后端测试之一；不得以 Mock 或单仓测试冒充端到端验收。
 > - 遵守 docs/module_map.md 的模块归属与 public.ts 边界；跨模块优先通过公开 barrel，不直接耦合其他模块内部文件。
 > - TSID 必须使用 EntityId 字符串语义，不得用 Number/parseInt 转换；单测必须通过 bun run test（--isolate），类型/静态检查使用 bun run check，禁止迁移到 Vitest/Jest。
 > - 后端授权是最终边界；Admin UI 的隐藏/禁用不能代替服务端鉴权。不得假定后台可以读取 E2EE 明文或密钥。
@@ -152,6 +154,9 @@ $react-performance $benchmark-optimization-loop
 
 ```text
 $product-capability $orch-add-feature $react-patterns $tdd-workflow
+【全栈交付共同规则｜本段优先于下方场景专项描述】
+本任务以完整业务功能为交付单位，不能缩减为当前仓库的单端任务。先核对 Backend、Flutter、Admin 三仓 main 的真实代码、文档、HEAD 与工作区；确定业务链路、三仓主责/配合范围及 CURRENT/TARGET/LOCKED/UNKNOWN/NOT_VERIFIED。先盘点复用能力，再形成业务流程、状态机、API/WS/数据契约（路径、认证授权、字段类型/可空性、错误码、枚举、分页、时间、ID、事件/ACK）、数据归属、迁移兼容和失败恢复约定。按依赖顺序分别实施 Backend（Handler→Logic→DS→Repo）、Flutter（页面/状态/Repository/本地数据/编译及运行时 feature gate）、Admin（React 模块/public.ts/EntityId/缓存/RBAC）；只改需要变更的仓库，但必须评估所有实际消费者。完成提供方与消费方契约核对、真实前后端联调、异常/权限/重复请求/超时/恢复验证及跨端回归。各端独立编译或 Mock 通过不等于功能完成；交付需求-实现-测试映射、改动仓库与文件、契约/迁移说明、真实命令和退出码、联调证据、风险及未验证项。原场景专项检查是补充，不得缩窄以上全栈范围。
+
 
 业务场景：客户平台运营后台复刻（平台账号与权限治理）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
@@ -172,6 +177,9 @@ $product-capability $orch-add-feature $react-patterns $tdd-workflow
 
 ```text
 $brownfield-retrospective $react-patterns $react-testing $tdd-workflow $verification-loop
+【全栈优化共同规则｜本段优先于下方场景专项描述】
+本任务以完整业务链路为审查单位，不能只检查当前仓库的单端代码。先核对 Backend、Flutter、Admin 三仓 main 的真实代码、文档、HEAD 与工作区；还原用户入口→前端状态→REST/WS→Backend Handler→Logic→DS→Repo→数据库→响应/事件→客户端状态的适用调用链，标记 CURRENT/TARGET/LOCKED/UNKNOWN/NOT_VERIFIED。建立改动前行为、接口/数据契约、权限、持久化、错误、性能和测试基线；识别根因所在仓库及所有消费者。优先补充能复现问题的测试，再实施最小行为保持修复；契约变化必须评估请求/响应字段、类型/可空性、错误码、枚举、分页、时间、ID、事件/ACK、迁移及旧版本兼容。按仓库职责协同修复 Backend、Flutter、Admin；未修改的消费端仍须做适用契约回归。完成真实联调、异常/权限/并发/重试/恢复验证和改动前后证据对比。不得以 UI 修饰、Mock 通过或单仓测试替代完整链路验收；原场景专项检查是补充，不得缩窄全栈范围。
+
 
 业务场景：客户平台运营后台复刻（平台账号与权限治理）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
@@ -194,6 +202,13 @@ $brownfield-retrospective $react-patterns $react-testing $tdd-workflow $verifica
 
 ```text
 $test-collaboration $ai-regression-testing $react-testing $verification-loop
+【测试模式选择｜必须先确定一种模式，不能混为一谈】
+测试模式：[前后端联调测试 / 仅前端测试 / 仅后端测试]。若输入未指定，先询问这一项，不得自行猜测。
+- 前后端联调测试：适用于真实 API/WS、数据库和客户端完整业务流程验收。输入需有 Backend 与客户端版本/地址、契约、隔离账号/合成数据、环境及断言。必须验证真实请求响应、认证授权、持久化、客户端状态、事件/ACK（适用时）、异常和恢复；Mock 不能代替真实联调。交付版本/环境清单、契约对照、脱敏请求响应、数据与 UI 证据、逐项结果。验收以真实端到端链路通过为准。
+- 仅前端测试：适用于后端不可用或不在范围内的 Flutter/Admin 页面、组件、状态、本地数据和 API 适配测试。输入需有前端仓库/平台、功能范围、真实 API/WS 契约、Mock/Fixture、设备/浏览器及预期交互。Mock 必须忠实契约；覆盖加载/成功/空/错误/超时/重试/权限、并发/重复提交/生命周期和本地状态。交付测试矩阵、Mock 对照、命令/退出码、报告/截图及待联调事项。验收只证明前端行为；后端及真实网络标记 NOT VERIFIED。
+- 仅后端测试：适用于 API/WS、业务逻辑、数据库、事务、迁移、权限、安全、幂等/并发/故障恢复测试。输入需有 Backend 版本、契约、隔离数据库/环境、合成数据、角色权限矩阵及业务断言。覆盖真实路由与分层调用、正反边界、持久化、错误码、兼容和 Action/ACK（适用时）；Mock Repo 不得冒充数据库集成。交付调用链/测试资产矩阵、契约与数据库证据、命令/退出码及消费者风险。验收只证明后端范围；客户端联调标记 NOT VERIFIED。
+三种模式均默认只测试、不修改业务实现；先复用测试资产，禁止删断言、扩大 skip、降低阈值或伪造 PASS。逐项报告 PASS/FAIL/BLOCKED/NOT RUN/NOT APPLICABLE；缺环境、设备或外部依赖必须如实标记。
+
 
 业务场景：客户平台运营后台复刻（平台账号与权限治理）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
@@ -220,6 +235,9 @@ $test-collaboration $ai-regression-testing $react-testing $verification-loop
 
 ```text
 $product-capability $orch-add-feature $react-patterns $tdd-workflow
+【全栈交付共同规则｜本段优先于下方场景专项描述】
+本任务以完整业务功能为交付单位，不能缩减为当前仓库的单端任务。先核对 Backend、Flutter、Admin 三仓 main 的真实代码、文档、HEAD 与工作区；确定业务链路、三仓主责/配合范围及 CURRENT/TARGET/LOCKED/UNKNOWN/NOT_VERIFIED。先盘点复用能力，再形成业务流程、状态机、API/WS/数据契约（路径、认证授权、字段类型/可空性、错误码、枚举、分页、时间、ID、事件/ACK）、数据归属、迁移兼容和失败恢复约定。按依赖顺序分别实施 Backend（Handler→Logic→DS→Repo）、Flutter（页面/状态/Repository/本地数据/编译及运行时 feature gate）、Admin（React 模块/public.ts/EntityId/缓存/RBAC）；只改需要变更的仓库，但必须评估所有实际消费者。完成提供方与消费方契约核对、真实前后端联调、异常/权限/重复请求/超时/恢复验证及跨端回归。各端独立编译或 Mock 通过不等于功能完成；交付需求-实现-测试映射、改动仓库与文件、契约/迁移说明、真实命令和退出码、联调证据、风险及未验证项。原场景专项检查是补充，不得缩窄以上全栈范围。
+
 
 业务场景：客户社区运营后台复刻（内容与社群治理后台）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
@@ -240,6 +258,9 @@ $product-capability $orch-add-feature $react-patterns $tdd-workflow
 
 ```text
 $brownfield-retrospective $react-patterns $react-testing $tdd-workflow $verification-loop
+【全栈优化共同规则｜本段优先于下方场景专项描述】
+本任务以完整业务链路为审查单位，不能只检查当前仓库的单端代码。先核对 Backend、Flutter、Admin 三仓 main 的真实代码、文档、HEAD 与工作区；还原用户入口→前端状态→REST/WS→Backend Handler→Logic→DS→Repo→数据库→响应/事件→客户端状态的适用调用链，标记 CURRENT/TARGET/LOCKED/UNKNOWN/NOT_VERIFIED。建立改动前行为、接口/数据契约、权限、持久化、错误、性能和测试基线；识别根因所在仓库及所有消费者。优先补充能复现问题的测试，再实施最小行为保持修复；契约变化必须评估请求/响应字段、类型/可空性、错误码、枚举、分页、时间、ID、事件/ACK、迁移及旧版本兼容。按仓库职责协同修复 Backend、Flutter、Admin；未修改的消费端仍须做适用契约回归。完成真实联调、异常/权限/并发/重试/恢复验证和改动前后证据对比。不得以 UI 修饰、Mock 通过或单仓测试替代完整链路验收；原场景专项检查是补充，不得缩窄全栈范围。
+
 
 业务场景：客户社区运营后台复刻（内容与社群治理后台）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
@@ -262,6 +283,13 @@ $brownfield-retrospective $react-patterns $react-testing $tdd-workflow $verifica
 
 ```text
 $test-collaboration $ai-regression-testing $react-testing $verification-loop
+【测试模式选择｜必须先确定一种模式，不能混为一谈】
+测试模式：[前后端联调测试 / 仅前端测试 / 仅后端测试]。若输入未指定，先询问这一项，不得自行猜测。
+- 前后端联调测试：适用于真实 API/WS、数据库和客户端完整业务流程验收。输入需有 Backend 与客户端版本/地址、契约、隔离账号/合成数据、环境及断言。必须验证真实请求响应、认证授权、持久化、客户端状态、事件/ACK（适用时）、异常和恢复；Mock 不能代替真实联调。交付版本/环境清单、契约对照、脱敏请求响应、数据与 UI 证据、逐项结果。验收以真实端到端链路通过为准。
+- 仅前端测试：适用于后端不可用或不在范围内的 Flutter/Admin 页面、组件、状态、本地数据和 API 适配测试。输入需有前端仓库/平台、功能范围、真实 API/WS 契约、Mock/Fixture、设备/浏览器及预期交互。Mock 必须忠实契约；覆盖加载/成功/空/错误/超时/重试/权限、并发/重复提交/生命周期和本地状态。交付测试矩阵、Mock 对照、命令/退出码、报告/截图及待联调事项。验收只证明前端行为；后端及真实网络标记 NOT VERIFIED。
+- 仅后端测试：适用于 API/WS、业务逻辑、数据库、事务、迁移、权限、安全、幂等/并发/故障恢复测试。输入需有 Backend 版本、契约、隔离数据库/环境、合成数据、角色权限矩阵及业务断言。覆盖真实路由与分层调用、正反边界、持久化、错误码、兼容和 Action/ACK（适用时）；Mock Repo 不得冒充数据库集成。交付调用链/测试资产矩阵、契约与数据库证据、命令/退出码及消费者风险。验收只证明后端范围；客户端联调标记 NOT VERIFIED。
+三种模式均默认只测试、不修改业务实现；先复用测试资产，禁止删断言、扩大 skip、降低阈值或伪造 PASS。逐项报告 PASS/FAIL/BLOCKED/NOT RUN/NOT APPLICABLE；缺环境、设备或外部依赖必须如实标记。
+
 
 业务场景：客户社区运营后台复刻（内容与社群治理后台）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
@@ -288,6 +316,9 @@ $test-collaboration $ai-regression-testing $react-testing $verification-loop
 
 ```text
 $product-capability $orch-add-feature $react-patterns $tdd-workflow
+【全栈交付共同规则｜本段优先于下方场景专项描述】
+本任务以完整业务功能为交付单位，不能缩减为当前仓库的单端任务。先核对 Backend、Flutter、Admin 三仓 main 的真实代码、文档、HEAD 与工作区；确定业务链路、三仓主责/配合范围及 CURRENT/TARGET/LOCKED/UNKNOWN/NOT_VERIFIED。先盘点复用能力，再形成业务流程、状态机、API/WS/数据契约（路径、认证授权、字段类型/可空性、错误码、枚举、分页、时间、ID、事件/ACK）、数据归属、迁移兼容和失败恢复约定。按依赖顺序分别实施 Backend（Handler→Logic→DS→Repo）、Flutter（页面/状态/Repository/本地数据/编译及运行时 feature gate）、Admin（React 模块/public.ts/EntityId/缓存/RBAC）；只改需要变更的仓库，但必须评估所有实际消费者。完成提供方与消费方契约核对、真实前后端联调、异常/权限/重复请求/超时/恢复验证及跨端回归。各端独立编译或 Mock 通过不等于功能完成；交付需求-实现-测试映射、改动仓库与文件、契约/迁移说明、真实命令和退出码、联调证据、风险及未验证项。原场景专项检查是补充，不得缩窄以上全栈范围。
+
 
 业务场景：客户企业管理控制台复刻（组织与企业管理后台）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
@@ -308,6 +339,9 @@ $product-capability $orch-add-feature $react-patterns $tdd-workflow
 
 ```text
 $brownfield-retrospective $react-patterns $react-testing $tdd-workflow $verification-loop
+【全栈优化共同规则｜本段优先于下方场景专项描述】
+本任务以完整业务链路为审查单位，不能只检查当前仓库的单端代码。先核对 Backend、Flutter、Admin 三仓 main 的真实代码、文档、HEAD 与工作区；还原用户入口→前端状态→REST/WS→Backend Handler→Logic→DS→Repo→数据库→响应/事件→客户端状态的适用调用链，标记 CURRENT/TARGET/LOCKED/UNKNOWN/NOT_VERIFIED。建立改动前行为、接口/数据契约、权限、持久化、错误、性能和测试基线；识别根因所在仓库及所有消费者。优先补充能复现问题的测试，再实施最小行为保持修复；契约变化必须评估请求/响应字段、类型/可空性、错误码、枚举、分页、时间、ID、事件/ACK、迁移及旧版本兼容。按仓库职责协同修复 Backend、Flutter、Admin；未修改的消费端仍须做适用契约回归。完成真实联调、异常/权限/并发/重试/恢复验证和改动前后证据对比。不得以 UI 修饰、Mock 通过或单仓测试替代完整链路验收；原场景专项检查是补充，不得缩窄全栈范围。
+
 
 业务场景：客户企业管理控制台复刻（组织与企业管理后台）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
@@ -330,6 +364,13 @@ $brownfield-retrospective $react-patterns $react-testing $tdd-workflow $verifica
 
 ```text
 $test-collaboration $ai-regression-testing $react-testing $verification-loop
+【测试模式选择｜必须先确定一种模式，不能混为一谈】
+测试模式：[前后端联调测试 / 仅前端测试 / 仅后端测试]。若输入未指定，先询问这一项，不得自行猜测。
+- 前后端联调测试：适用于真实 API/WS、数据库和客户端完整业务流程验收。输入需有 Backend 与客户端版本/地址、契约、隔离账号/合成数据、环境及断言。必须验证真实请求响应、认证授权、持久化、客户端状态、事件/ACK（适用时）、异常和恢复；Mock 不能代替真实联调。交付版本/环境清单、契约对照、脱敏请求响应、数据与 UI 证据、逐项结果。验收以真实端到端链路通过为准。
+- 仅前端测试：适用于后端不可用或不在范围内的 Flutter/Admin 页面、组件、状态、本地数据和 API 适配测试。输入需有前端仓库/平台、功能范围、真实 API/WS 契约、Mock/Fixture、设备/浏览器及预期交互。Mock 必须忠实契约；覆盖加载/成功/空/错误/超时/重试/权限、并发/重复提交/生命周期和本地状态。交付测试矩阵、Mock 对照、命令/退出码、报告/截图及待联调事项。验收只证明前端行为；后端及真实网络标记 NOT VERIFIED。
+- 仅后端测试：适用于 API/WS、业务逻辑、数据库、事务、迁移、权限、安全、幂等/并发/故障恢复测试。输入需有 Backend 版本、契约、隔离数据库/环境、合成数据、角色权限矩阵及业务断言。覆盖真实路由与分层调用、正反边界、持久化、错误码、兼容和 Action/ACK（适用时）；Mock Repo 不得冒充数据库集成。交付调用链/测试资产矩阵、契约与数据库证据、命令/退出码及消费者风险。验收只证明后端范围；客户端联调标记 NOT VERIFIED。
+三种模式均默认只测试、不修改业务实现；先复用测试资产，禁止删断言、扩大 skip、降低阈值或伪造 PASS。逐项报告 PASS/FAIL/BLOCKED/NOT RUN/NOT APPLICABLE；缺环境、设备或外部依赖必须如实标记。
+
 
 业务场景：客户企业管理控制台复刻（组织与企业管理后台）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
@@ -356,6 +397,9 @@ $test-collaboration $ai-regression-testing $react-testing $verification-loop
 
 ```text
 $product-capability $orch-add-feature $react-patterns $tdd-workflow
+【全栈交付共同规则｜本段优先于下方场景专项描述】
+本任务以完整业务功能为交付单位，不能缩减为当前仓库的单端任务。先核对 Backend、Flutter、Admin 三仓 main 的真实代码、文档、HEAD 与工作区；确定业务链路、三仓主责/配合范围及 CURRENT/TARGET/LOCKED/UNKNOWN/NOT_VERIFIED。先盘点复用能力，再形成业务流程、状态机、API/WS/数据契约（路径、认证授权、字段类型/可空性、错误码、枚举、分页、时间、ID、事件/ACK）、数据归属、迁移兼容和失败恢复约定。按依赖顺序分别实施 Backend（Handler→Logic→DS→Repo）、Flutter（页面/状态/Repository/本地数据/编译及运行时 feature gate）、Admin（React 模块/public.ts/EntityId/缓存/RBAC）；只改需要变更的仓库，但必须评估所有实际消费者。完成提供方与消费方契约核对、真实前后端联调、异常/权限/重复请求/超时/恢复验证及跨端回归。各端独立编译或 Mock 通过不等于功能完成；交付需求-实现-测试映射、改动仓库与文件、契约/迁移说明、真实命令和退出码、联调证据、风险及未验证项。原场景专项检查是补充，不得缩窄以上全栈范围。
+
 
 业务场景：客户客服运营中心复刻（客服运营后台）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
@@ -376,6 +420,9 @@ $product-capability $orch-add-feature $react-patterns $tdd-workflow
 
 ```text
 $brownfield-retrospective $react-patterns $react-testing $tdd-workflow $verification-loop
+【全栈优化共同规则｜本段优先于下方场景专项描述】
+本任务以完整业务链路为审查单位，不能只检查当前仓库的单端代码。先核对 Backend、Flutter、Admin 三仓 main 的真实代码、文档、HEAD 与工作区；还原用户入口→前端状态→REST/WS→Backend Handler→Logic→DS→Repo→数据库→响应/事件→客户端状态的适用调用链，标记 CURRENT/TARGET/LOCKED/UNKNOWN/NOT_VERIFIED。建立改动前行为、接口/数据契约、权限、持久化、错误、性能和测试基线；识别根因所在仓库及所有消费者。优先补充能复现问题的测试，再实施最小行为保持修复；契约变化必须评估请求/响应字段、类型/可空性、错误码、枚举、分页、时间、ID、事件/ACK、迁移及旧版本兼容。按仓库职责协同修复 Backend、Flutter、Admin；未修改的消费端仍须做适用契约回归。完成真实联调、异常/权限/并发/重试/恢复验证和改动前后证据对比。不得以 UI 修饰、Mock 通过或单仓测试替代完整链路验收；原场景专项检查是补充，不得缩窄全栈范围。
+
 
 业务场景：客户客服运营中心复刻（客服运营后台）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
@@ -398,6 +445,13 @@ $brownfield-retrospective $react-patterns $react-testing $tdd-workflow $verifica
 
 ```text
 $test-collaboration $ai-regression-testing $react-testing $verification-loop
+【测试模式选择｜必须先确定一种模式，不能混为一谈】
+测试模式：[前后端联调测试 / 仅前端测试 / 仅后端测试]。若输入未指定，先询问这一项，不得自行猜测。
+- 前后端联调测试：适用于真实 API/WS、数据库和客户端完整业务流程验收。输入需有 Backend 与客户端版本/地址、契约、隔离账号/合成数据、环境及断言。必须验证真实请求响应、认证授权、持久化、客户端状态、事件/ACK（适用时）、异常和恢复；Mock 不能代替真实联调。交付版本/环境清单、契约对照、脱敏请求响应、数据与 UI 证据、逐项结果。验收以真实端到端链路通过为准。
+- 仅前端测试：适用于后端不可用或不在范围内的 Flutter/Admin 页面、组件、状态、本地数据和 API 适配测试。输入需有前端仓库/平台、功能范围、真实 API/WS 契约、Mock/Fixture、设备/浏览器及预期交互。Mock 必须忠实契约；覆盖加载/成功/空/错误/超时/重试/权限、并发/重复提交/生命周期和本地状态。交付测试矩阵、Mock 对照、命令/退出码、报告/截图及待联调事项。验收只证明前端行为；后端及真实网络标记 NOT VERIFIED。
+- 仅后端测试：适用于 API/WS、业务逻辑、数据库、事务、迁移、权限、安全、幂等/并发/故障恢复测试。输入需有 Backend 版本、契约、隔离数据库/环境、合成数据、角色权限矩阵及业务断言。覆盖真实路由与分层调用、正反边界、持久化、错误码、兼容和 Action/ACK（适用时）；Mock Repo 不得冒充数据库集成。交付调用链/测试资产矩阵、契约与数据库证据、命令/退出码及消费者风险。验收只证明后端范围；客户端联调标记 NOT VERIFIED。
+三种模式均默认只测试、不修改业务实现；先复用测试资产，禁止删断言、扩大 skip、降低阈值或伪造 PASS。逐项报告 PASS/FAIL/BLOCKED/NOT RUN/NOT APPLICABLE；缺环境、设备或外部依赖必须如实标记。
+
 
 业务场景：客户客服运营中心复刻（客服运营后台）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
@@ -424,6 +478,9 @@ $test-collaboration $ai-regression-testing $react-testing $verification-loop
 
 ```text
 $product-capability $orch-add-feature $react-patterns $tdd-workflow
+【全栈交付共同规则｜本段优先于下方场景专项描述】
+本任务以完整业务功能为交付单位，不能缩减为当前仓库的单端任务。先核对 Backend、Flutter、Admin 三仓 main 的真实代码、文档、HEAD 与工作区；确定业务链路、三仓主责/配合范围及 CURRENT/TARGET/LOCKED/UNKNOWN/NOT_VERIFIED。先盘点复用能力，再形成业务流程、状态机、API/WS/数据契约（路径、认证授权、字段类型/可空性、错误码、枚举、分页、时间、ID、事件/ACK）、数据归属、迁移兼容和失败恢复约定。按依赖顺序分别实施 Backend（Handler→Logic→DS→Repo）、Flutter（页面/状态/Repository/本地数据/编译及运行时 feature gate）、Admin（React 模块/public.ts/EntityId/缓存/RBAC）；只改需要变更的仓库，但必须评估所有实际消费者。完成提供方与消费方契约核对、真实前后端联调、异常/权限/重复请求/超时/恢复验证及跨端回归。各端独立编译或 Mock 通过不等于功能完成；交付需求-实现-测试映射、改动仓库与文件、契约/迁移说明、真实命令和退出码、联调证据、风险及未验证项。原场景专项检查是补充，不得缩窄以上全栈范围。
+
 
 业务场景：客户 AI 助手和集成治理后台复刻（AI Agent、Bot 与 MCP 管理）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
@@ -444,6 +501,9 @@ $product-capability $orch-add-feature $react-patterns $tdd-workflow
 
 ```text
 $brownfield-retrospective $react-patterns $react-testing $tdd-workflow $verification-loop
+【全栈优化共同规则｜本段优先于下方场景专项描述】
+本任务以完整业务链路为审查单位，不能只检查当前仓库的单端代码。先核对 Backend、Flutter、Admin 三仓 main 的真实代码、文档、HEAD 与工作区；还原用户入口→前端状态→REST/WS→Backend Handler→Logic→DS→Repo→数据库→响应/事件→客户端状态的适用调用链，标记 CURRENT/TARGET/LOCKED/UNKNOWN/NOT_VERIFIED。建立改动前行为、接口/数据契约、权限、持久化、错误、性能和测试基线；识别根因所在仓库及所有消费者。优先补充能复现问题的测试，再实施最小行为保持修复；契约变化必须评估请求/响应字段、类型/可空性、错误码、枚举、分页、时间、ID、事件/ACK、迁移及旧版本兼容。按仓库职责协同修复 Backend、Flutter、Admin；未修改的消费端仍须做适用契约回归。完成真实联调、异常/权限/并发/重试/恢复验证和改动前后证据对比。不得以 UI 修饰、Mock 通过或单仓测试替代完整链路验收；原场景专项检查是补充，不得缩窄全栈范围。
+
 
 业务场景：客户 AI 助手和集成治理后台复刻（AI Agent、Bot 与 MCP 管理）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
@@ -466,6 +526,13 @@ $brownfield-retrospective $react-patterns $react-testing $tdd-workflow $verifica
 
 ```text
 $test-collaboration $ai-regression-testing $react-testing $verification-loop
+【测试模式选择｜必须先确定一种模式，不能混为一谈】
+测试模式：[前后端联调测试 / 仅前端测试 / 仅后端测试]。若输入未指定，先询问这一项，不得自行猜测。
+- 前后端联调测试：适用于真实 API/WS、数据库和客户端完整业务流程验收。输入需有 Backend 与客户端版本/地址、契约、隔离账号/合成数据、环境及断言。必须验证真实请求响应、认证授权、持久化、客户端状态、事件/ACK（适用时）、异常和恢复；Mock 不能代替真实联调。交付版本/环境清单、契约对照、脱敏请求响应、数据与 UI 证据、逐项结果。验收以真实端到端链路通过为准。
+- 仅前端测试：适用于后端不可用或不在范围内的 Flutter/Admin 页面、组件、状态、本地数据和 API 适配测试。输入需有前端仓库/平台、功能范围、真实 API/WS 契约、Mock/Fixture、设备/浏览器及预期交互。Mock 必须忠实契约；覆盖加载/成功/空/错误/超时/重试/权限、并发/重复提交/生命周期和本地状态。交付测试矩阵、Mock 对照、命令/退出码、报告/截图及待联调事项。验收只证明前端行为；后端及真实网络标记 NOT VERIFIED。
+- 仅后端测试：适用于 API/WS、业务逻辑、数据库、事务、迁移、权限、安全、幂等/并发/故障恢复测试。输入需有 Backend 版本、契约、隔离数据库/环境、合成数据、角色权限矩阵及业务断言。覆盖真实路由与分层调用、正反边界、持久化、错误码、兼容和 Action/ACK（适用时）；Mock Repo 不得冒充数据库集成。交付调用链/测试资产矩阵、契约与数据库证据、命令/退出码及消费者风险。验收只证明后端范围；客户端联调标记 NOT VERIFIED。
+三种模式均默认只测试、不修改业务实现；先复用测试资产，禁止删断言、扩大 skip、降低阈值或伪造 PASS。逐项报告 PASS/FAIL/BLOCKED/NOT RUN/NOT APPLICABLE；缺环境、设备或外部依赖必须如实标记。
+
 
 业务场景：客户 AI 助手和集成治理后台复刻（AI Agent、Bot 与 MCP 管理）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
@@ -492,6 +559,9 @@ $test-collaboration $ai-regression-testing $react-testing $verification-loop
 
 ```text
 $product-capability $orch-add-feature $react-patterns $tdd-workflow
+【全栈交付共同规则｜本段优先于下方场景专项描述】
+本任务以完整业务功能为交付单位，不能缩减为当前仓库的单端任务。先核对 Backend、Flutter、Admin 三仓 main 的真实代码、文档、HEAD 与工作区；确定业务链路、三仓主责/配合范围及 CURRENT/TARGET/LOCKED/UNKNOWN/NOT_VERIFIED。先盘点复用能力，再形成业务流程、状态机、API/WS/数据契约（路径、认证授权、字段类型/可空性、错误码、枚举、分页、时间、ID、事件/ACK）、数据归属、迁移兼容和失败恢复约定。按依赖顺序分别实施 Backend（Handler→Logic→DS→Repo）、Flutter（页面/状态/Repository/本地数据/编译及运行时 feature gate）、Admin（React 模块/public.ts/EntityId/缓存/RBAC）；只改需要变更的仓库，但必须评估所有实际消费者。完成提供方与消费方契约核对、真实前后端联调、异常/权限/重复请求/超时/恢复验证及跨端回归。各端独立编译或 Mock 通过不等于功能完成；交付需求-实现-测试映射、改动仓库与文件、契约/迁移说明、真实命令和退出码、联调证据、风险及未验证项。原场景专项检查是补充，不得缩窄以上全栈范围。
+
 
 业务场景：客户 SaaS 运营与财务后台复刻（财务、计费与审计报表）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
@@ -512,6 +582,9 @@ $product-capability $orch-add-feature $react-patterns $tdd-workflow
 
 ```text
 $brownfield-retrospective $react-patterns $react-testing $tdd-workflow $verification-loop
+【全栈优化共同规则｜本段优先于下方场景专项描述】
+本任务以完整业务链路为审查单位，不能只检查当前仓库的单端代码。先核对 Backend、Flutter、Admin 三仓 main 的真实代码、文档、HEAD 与工作区；还原用户入口→前端状态→REST/WS→Backend Handler→Logic→DS→Repo→数据库→响应/事件→客户端状态的适用调用链，标记 CURRENT/TARGET/LOCKED/UNKNOWN/NOT_VERIFIED。建立改动前行为、接口/数据契约、权限、持久化、错误、性能和测试基线；识别根因所在仓库及所有消费者。优先补充能复现问题的测试，再实施最小行为保持修复；契约变化必须评估请求/响应字段、类型/可空性、错误码、枚举、分页、时间、ID、事件/ACK、迁移及旧版本兼容。按仓库职责协同修复 Backend、Flutter、Admin；未修改的消费端仍须做适用契约回归。完成真实联调、异常/权限/并发/重试/恢复验证和改动前后证据对比。不得以 UI 修饰、Mock 通过或单仓测试替代完整链路验收；原场景专项检查是补充，不得缩窄全栈范围。
+
 
 业务场景：客户 SaaS 运营与财务后台复刻（财务、计费与审计报表）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
@@ -534,6 +607,13 @@ $brownfield-retrospective $react-patterns $react-testing $tdd-workflow $verifica
 
 ```text
 $test-collaboration $ai-regression-testing $react-testing $verification-loop
+【测试模式选择｜必须先确定一种模式，不能混为一谈】
+测试模式：[前后端联调测试 / 仅前端测试 / 仅后端测试]。若输入未指定，先询问这一项，不得自行猜测。
+- 前后端联调测试：适用于真实 API/WS、数据库和客户端完整业务流程验收。输入需有 Backend 与客户端版本/地址、契约、隔离账号/合成数据、环境及断言。必须验证真实请求响应、认证授权、持久化、客户端状态、事件/ACK（适用时）、异常和恢复；Mock 不能代替真实联调。交付版本/环境清单、契约对照、脱敏请求响应、数据与 UI 证据、逐项结果。验收以真实端到端链路通过为准。
+- 仅前端测试：适用于后端不可用或不在范围内的 Flutter/Admin 页面、组件、状态、本地数据和 API 适配测试。输入需有前端仓库/平台、功能范围、真实 API/WS 契约、Mock/Fixture、设备/浏览器及预期交互。Mock 必须忠实契约；覆盖加载/成功/空/错误/超时/重试/权限、并发/重复提交/生命周期和本地状态。交付测试矩阵、Mock 对照、命令/退出码、报告/截图及待联调事项。验收只证明前端行为；后端及真实网络标记 NOT VERIFIED。
+- 仅后端测试：适用于 API/WS、业务逻辑、数据库、事务、迁移、权限、安全、幂等/并发/故障恢复测试。输入需有 Backend 版本、契约、隔离数据库/环境、合成数据、角色权限矩阵及业务断言。覆盖真实路由与分层调用、正反边界、持久化、错误码、兼容和 Action/ACK（适用时）；Mock Repo 不得冒充数据库集成。交付调用链/测试资产矩阵、契约与数据库证据、命令/退出码及消费者风险。验收只证明后端范围；客户端联调标记 NOT VERIFIED。
+三种模式均默认只测试、不修改业务实现；先复用测试资产，禁止删断言、扩大 skip、降低阈值或伪造 PASS。逐项报告 PASS/FAIL/BLOCKED/NOT RUN/NOT APPLICABLE；缺环境、设备或外部依赖必须如实标记。
+
 
 业务场景：客户 SaaS 运营与财务后台复刻（财务、计费与审计报表）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
@@ -560,6 +640,9 @@ $test-collaboration $ai-regression-testing $react-testing $verification-loop
 
 ```text
 $product-capability $orch-add-feature $react-patterns $tdd-workflow
+【全栈交付共同规则｜本段优先于下方场景专项描述】
+本任务以完整业务功能为交付单位，不能缩减为当前仓库的单端任务。先核对 Backend、Flutter、Admin 三仓 main 的真实代码、文档、HEAD 与工作区；确定业务链路、三仓主责/配合范围及 CURRENT/TARGET/LOCKED/UNKNOWN/NOT_VERIFIED。先盘点复用能力，再形成业务流程、状态机、API/WS/数据契约（路径、认证授权、字段类型/可空性、错误码、枚举、分页、时间、ID、事件/ACK）、数据归属、迁移兼容和失败恢复约定。按依赖顺序分别实施 Backend（Handler→Logic→DS→Repo）、Flutter（页面/状态/Repository/本地数据/编译及运行时 feature gate）、Admin（React 模块/public.ts/EntityId/缓存/RBAC）；只改需要变更的仓库，但必须评估所有实际消费者。完成提供方与消费方契约核对、真实前后端联调、异常/权限/重复请求/超时/恢复验证及跨端回归。各端独立编译或 Mock 通过不等于功能完成；交付需求-实现-测试映射、改动仓库与文件、契约/迁移说明、真实命令和退出码、联调证据、风险及未验证项。原场景专项检查是补充，不得缩窄以上全栈范围。
+
 
 业务场景：举报、审核与申诉后台（平台内容安全和申诉运营台）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
@@ -580,6 +663,9 @@ $product-capability $orch-add-feature $react-patterns $tdd-workflow
 
 ```text
 $brownfield-retrospective $react-patterns $react-testing $tdd-workflow $verification-loop
+【全栈优化共同规则｜本段优先于下方场景专项描述】
+本任务以完整业务链路为审查单位，不能只检查当前仓库的单端代码。先核对 Backend、Flutter、Admin 三仓 main 的真实代码、文档、HEAD 与工作区；还原用户入口→前端状态→REST/WS→Backend Handler→Logic→DS→Repo→数据库→响应/事件→客户端状态的适用调用链，标记 CURRENT/TARGET/LOCKED/UNKNOWN/NOT_VERIFIED。建立改动前行为、接口/数据契约、权限、持久化、错误、性能和测试基线；识别根因所在仓库及所有消费者。优先补充能复现问题的测试，再实施最小行为保持修复；契约变化必须评估请求/响应字段、类型/可空性、错误码、枚举、分页、时间、ID、事件/ACK、迁移及旧版本兼容。按仓库职责协同修复 Backend、Flutter、Admin；未修改的消费端仍须做适用契约回归。完成真实联调、异常/权限/并发/重试/恢复验证和改动前后证据对比。不得以 UI 修饰、Mock 通过或单仓测试替代完整链路验收；原场景专项检查是补充，不得缩窄全栈范围。
+
 
 业务场景：举报、审核与申诉后台（平台内容安全和申诉运营台）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
@@ -602,6 +688,13 @@ $brownfield-retrospective $react-patterns $react-testing $tdd-workflow $verifica
 
 ```text
 $test-collaboration $ai-regression-testing $react-testing $verification-loop
+【测试模式选择｜必须先确定一种模式，不能混为一谈】
+测试模式：[前后端联调测试 / 仅前端测试 / 仅后端测试]。若输入未指定，先询问这一项，不得自行猜测。
+- 前后端联调测试：适用于真实 API/WS、数据库和客户端完整业务流程验收。输入需有 Backend 与客户端版本/地址、契约、隔离账号/合成数据、环境及断言。必须验证真实请求响应、认证授权、持久化、客户端状态、事件/ACK（适用时）、异常和恢复；Mock 不能代替真实联调。交付版本/环境清单、契约对照、脱敏请求响应、数据与 UI 证据、逐项结果。验收以真实端到端链路通过为准。
+- 仅前端测试：适用于后端不可用或不在范围内的 Flutter/Admin 页面、组件、状态、本地数据和 API 适配测试。输入需有前端仓库/平台、功能范围、真实 API/WS 契约、Mock/Fixture、设备/浏览器及预期交互。Mock 必须忠实契约；覆盖加载/成功/空/错误/超时/重试/权限、并发/重复提交/生命周期和本地状态。交付测试矩阵、Mock 对照、命令/退出码、报告/截图及待联调事项。验收只证明前端行为；后端及真实网络标记 NOT VERIFIED。
+- 仅后端测试：适用于 API/WS、业务逻辑、数据库、事务、迁移、权限、安全、幂等/并发/故障恢复测试。输入需有 Backend 版本、契约、隔离数据库/环境、合成数据、角色权限矩阵及业务断言。覆盖真实路由与分层调用、正反边界、持久化、错误码、兼容和 Action/ACK（适用时）；Mock Repo 不得冒充数据库集成。交付调用链/测试资产矩阵、契约与数据库证据、命令/退出码及消费者风险。验收只证明后端范围；客户端联调标记 NOT VERIFIED。
+三种模式均默认只测试、不修改业务实现；先复用测试资产，禁止删断言、扩大 skip、降低阈值或伪造 PASS。逐项报告 PASS/FAIL/BLOCKED/NOT RUN/NOT APPLICABLE；缺环境、设备或外部依赖必须如实标记。
+
 
 业务场景：举报、审核与申诉后台（平台内容安全和申诉运营台）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
@@ -628,6 +721,9 @@ $test-collaboration $ai-regression-testing $react-testing $verification-loop
 
 ```text
 $product-capability $orch-add-feature $react-patterns $tdd-workflow
+【全栈交付共同规则｜本段优先于下方场景专项描述】
+本任务以完整业务功能为交付单位，不能缩减为当前仓库的单端任务。先核对 Backend、Flutter、Admin 三仓 main 的真实代码、文档、HEAD 与工作区；确定业务链路、三仓主责/配合范围及 CURRENT/TARGET/LOCKED/UNKNOWN/NOT_VERIFIED。先盘点复用能力，再形成业务流程、状态机、API/WS/数据契约（路径、认证授权、字段类型/可空性、错误码、枚举、分页、时间、ID、事件/ACK）、数据归属、迁移兼容和失败恢复约定。按依赖顺序分别实施 Backend（Handler→Logic→DS→Repo）、Flutter（页面/状态/Repository/本地数据/编译及运行时 feature gate）、Admin（React 模块/public.ts/EntityId/缓存/RBAC）；只改需要变更的仓库，但必须评估所有实际消费者。完成提供方与消费方契约核对、真实前后端联调、异常/权限/重复请求/超时/恢复验证及跨端回归。各端独立编译或 Mock 通过不等于功能完成；交付需求-实现-测试映射、改动仓库与文件、契约/迁移说明、真实命令和退出码、联调证据、风险及未验证项。原场景专项检查是补充，不得缩窄以上全栈范围。
+
 
 业务场景：公告、反馈与平台运营（客户公告管理、反馈处理和运营指标）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
@@ -648,6 +744,9 @@ $product-capability $orch-add-feature $react-patterns $tdd-workflow
 
 ```text
 $brownfield-retrospective $react-patterns $react-testing $tdd-workflow $verification-loop
+【全栈优化共同规则｜本段优先于下方场景专项描述】
+本任务以完整业务链路为审查单位，不能只检查当前仓库的单端代码。先核对 Backend、Flutter、Admin 三仓 main 的真实代码、文档、HEAD 与工作区；还原用户入口→前端状态→REST/WS→Backend Handler→Logic→DS→Repo→数据库→响应/事件→客户端状态的适用调用链，标记 CURRENT/TARGET/LOCKED/UNKNOWN/NOT_VERIFIED。建立改动前行为、接口/数据契约、权限、持久化、错误、性能和测试基线；识别根因所在仓库及所有消费者。优先补充能复现问题的测试，再实施最小行为保持修复；契约变化必须评估请求/响应字段、类型/可空性、错误码、枚举、分页、时间、ID、事件/ACK、迁移及旧版本兼容。按仓库职责协同修复 Backend、Flutter、Admin；未修改的消费端仍须做适用契约回归。完成真实联调、异常/权限/并发/重试/恢复验证和改动前后证据对比。不得以 UI 修饰、Mock 通过或单仓测试替代完整链路验收；原场景专项检查是补充，不得缩窄全栈范围。
+
 
 业务场景：公告、反馈与平台运营（客户公告管理、反馈处理和运营指标）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
@@ -670,6 +769,13 @@ $brownfield-retrospective $react-patterns $react-testing $tdd-workflow $verifica
 
 ```text
 $test-collaboration $ai-regression-testing $react-testing $verification-loop
+【测试模式选择｜必须先确定一种模式，不能混为一谈】
+测试模式：[前后端联调测试 / 仅前端测试 / 仅后端测试]。若输入未指定，先询问这一项，不得自行猜测。
+- 前后端联调测试：适用于真实 API/WS、数据库和客户端完整业务流程验收。输入需有 Backend 与客户端版本/地址、契约、隔离账号/合成数据、环境及断言。必须验证真实请求响应、认证授权、持久化、客户端状态、事件/ACK（适用时）、异常和恢复；Mock 不能代替真实联调。交付版本/环境清单、契约对照、脱敏请求响应、数据与 UI 证据、逐项结果。验收以真实端到端链路通过为准。
+- 仅前端测试：适用于后端不可用或不在范围内的 Flutter/Admin 页面、组件、状态、本地数据和 API 适配测试。输入需有前端仓库/平台、功能范围、真实 API/WS 契约、Mock/Fixture、设备/浏览器及预期交互。Mock 必须忠实契约；覆盖加载/成功/空/错误/超时/重试/权限、并发/重复提交/生命周期和本地状态。交付测试矩阵、Mock 对照、命令/退出码、报告/截图及待联调事项。验收只证明前端行为；后端及真实网络标记 NOT VERIFIED。
+- 仅后端测试：适用于 API/WS、业务逻辑、数据库、事务、迁移、权限、安全、幂等/并发/故障恢复测试。输入需有 Backend 版本、契约、隔离数据库/环境、合成数据、角色权限矩阵及业务断言。覆盖真实路由与分层调用、正反边界、持久化、错误码、兼容和 Action/ACK（适用时）；Mock Repo 不得冒充数据库集成。交付调用链/测试资产矩阵、契约与数据库证据、命令/退出码及消费者风险。验收只证明后端范围；客户端联调标记 NOT VERIFIED。
+三种模式均默认只测试、不修改业务实现；先复用测试资产，禁止删断言、扩大 skip、降低阈值或伪造 PASS。逐项报告 PASS/FAIL/BLOCKED/NOT RUN/NOT APPLICABLE；缺环境、设备或外部依赖必须如实标记。
+
 
 业务场景：公告、反馈与平台运营（客户公告管理、反馈处理和运营指标）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
@@ -696,6 +802,9 @@ $test-collaboration $ai-regression-testing $react-testing $verification-loop
 
 ```text
 $product-capability $orch-add-feature $react-patterns $tdd-workflow
+【全栈交付共同规则｜本段优先于下方场景专项描述】
+本任务以完整业务功能为交付单位，不能缩减为当前仓库的单端任务。先核对 Backend、Flutter、Admin 三仓 main 的真实代码、文档、HEAD 与工作区；确定业务链路、三仓主责/配合范围及 CURRENT/TARGET/LOCKED/UNKNOWN/NOT_VERIFIED。先盘点复用能力，再形成业务流程、状态机、API/WS/数据契约（路径、认证授权、字段类型/可空性、错误码、枚举、分页、时间、ID、事件/ACK）、数据归属、迁移兼容和失败恢复约定。按依赖顺序分别实施 Backend（Handler→Logic→DS→Repo）、Flutter（页面/状态/Repository/本地数据/编译及运行时 feature gate）、Admin（React 模块/public.ts/EntityId/缓存/RBAC）；只改需要变更的仓库，但必须评估所有实际消费者。完成提供方与消费方契约核对、真实前后端联调、异常/权限/重复请求/超时/恢复验证及跨端回归。各端独立编译或 Mock 通过不等于功能完成；交付需求-实现-测试映射、改动仓库与文件、契约/迁移说明、真实命令和退出码、联调证据、风险及未验证项。原场景专项检查是补充，不得缩窄以上全栈范围。
+
 
 业务场景：插件、企业应用与集成治理后台（客户插件市场、OA 应用和外部集成控制台）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
@@ -716,6 +825,9 @@ $product-capability $orch-add-feature $react-patterns $tdd-workflow
 
 ```text
 $brownfield-retrospective $react-patterns $react-testing $tdd-workflow $verification-loop
+【全栈优化共同规则｜本段优先于下方场景专项描述】
+本任务以完整业务链路为审查单位，不能只检查当前仓库的单端代码。先核对 Backend、Flutter、Admin 三仓 main 的真实代码、文档、HEAD 与工作区；还原用户入口→前端状态→REST/WS→Backend Handler→Logic→DS→Repo→数据库→响应/事件→客户端状态的适用调用链，标记 CURRENT/TARGET/LOCKED/UNKNOWN/NOT_VERIFIED。建立改动前行为、接口/数据契约、权限、持久化、错误、性能和测试基线；识别根因所在仓库及所有消费者。优先补充能复现问题的测试，再实施最小行为保持修复；契约变化必须评估请求/响应字段、类型/可空性、错误码、枚举、分页、时间、ID、事件/ACK、迁移及旧版本兼容。按仓库职责协同修复 Backend、Flutter、Admin；未修改的消费端仍须做适用契约回归。完成真实联调、异常/权限/并发/重试/恢复验证和改动前后证据对比。不得以 UI 修饰、Mock 通过或单仓测试替代完整链路验收；原场景专项检查是补充，不得缩窄全栈范围。
+
 
 业务场景：插件、企业应用与集成治理后台（客户插件市场、OA 应用和外部集成控制台）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
@@ -738,6 +850,13 @@ $brownfield-retrospective $react-patterns $react-testing $tdd-workflow $verifica
 
 ```text
 $test-collaboration $ai-regression-testing $react-testing $verification-loop
+【测试模式选择｜必须先确定一种模式，不能混为一谈】
+测试模式：[前后端联调测试 / 仅前端测试 / 仅后端测试]。若输入未指定，先询问这一项，不得自行猜测。
+- 前后端联调测试：适用于真实 API/WS、数据库和客户端完整业务流程验收。输入需有 Backend 与客户端版本/地址、契约、隔离账号/合成数据、环境及断言。必须验证真实请求响应、认证授权、持久化、客户端状态、事件/ACK（适用时）、异常和恢复；Mock 不能代替真实联调。交付版本/环境清单、契约对照、脱敏请求响应、数据与 UI 证据、逐项结果。验收以真实端到端链路通过为准。
+- 仅前端测试：适用于后端不可用或不在范围内的 Flutter/Admin 页面、组件、状态、本地数据和 API 适配测试。输入需有前端仓库/平台、功能范围、真实 API/WS 契约、Mock/Fixture、设备/浏览器及预期交互。Mock 必须忠实契约；覆盖加载/成功/空/错误/超时/重试/权限、并发/重复提交/生命周期和本地状态。交付测试矩阵、Mock 对照、命令/退出码、报告/截图及待联调事项。验收只证明前端行为；后端及真实网络标记 NOT VERIFIED。
+- 仅后端测试：适用于 API/WS、业务逻辑、数据库、事务、迁移、权限、安全、幂等/并发/故障恢复测试。输入需有 Backend 版本、契约、隔离数据库/环境、合成数据、角色权限矩阵及业务断言。覆盖真实路由与分层调用、正反边界、持久化、错误码、兼容和 Action/ACK（适用时）；Mock Repo 不得冒充数据库集成。交付调用链/测试资产矩阵、契约与数据库证据、命令/退出码及消费者风险。验收只证明后端范围；客户端联调标记 NOT VERIFIED。
+三种模式均默认只测试、不修改业务实现；先复用测试资产，禁止删断言、扩大 skip、降低阈值或伪造 PASS。逐项报告 PASS/FAIL/BLOCKED/NOT RUN/NOT APPLICABLE；缺环境、设备或外部依赖必须如实标记。
+
 
 业务场景：插件、企业应用与集成治理后台（客户插件市场、OA 应用和外部集成控制台）。客户信息：[填写客户行业、用户角色、业务目标、关键流程、特殊业务规则、数据规模和验收指标]。本次范围：[填写具体端、模块、功能切片]。
 
@@ -764,6 +883,9 @@ $test-collaboration $ai-regression-testing $react-testing $verification-loop
 
 ```text
 $product-capability $orch-add-feature $react-patterns $tdd-workflow
+【全栈交付共同规则｜本段优先于下方场景专项描述】
+本任务以完整业务功能为交付单位，不能缩减为当前仓库的单端任务。先核对 Backend、Flutter、Admin 三仓 main 的真实代码、文档、HEAD 与工作区；确定业务链路、三仓主责/配合范围及 CURRENT/TARGET/LOCKED/UNKNOWN/NOT_VERIFIED。先盘点复用能力，再形成业务流程、状态机、API/WS/数据契约（路径、认证授权、字段类型/可空性、错误码、枚举、分页、时间、ID、事件/ACK）、数据归属、迁移兼容和失败恢复约定。按依赖顺序分别实施 Backend（Handler→Logic→DS→Repo）、Flutter（页面/状态/Repository/本地数据/编译及运行时 feature gate）、Admin（React 模块/public.ts/EntityId/缓存/RBAC）；只改需要变更的仓库，但必须评估所有实际消费者。完成提供方与消费方契约核对、真实前后端联调、异常/权限/重复请求/超时/恢复验证及跨端回归。各端独立编译或 Mock 通过不等于功能完成；交付需求-实现-测试映射、改动仓库与文件、契约/迁移说明、真实命令和退出码、联调证据、风险及未验证项。原场景专项检查是补充，不得缩窄以上全栈范围。
+
 
 业务场景：AI 角色版本、能力策略与知识库发布治理。客户信息：[填写 AI 产品角色、管理者权限、目标助手、知识来源和验收指标]。本次范围：[填写角色模板、知识库、Onboarding 或 Agent 管理功能]。
 
@@ -782,6 +904,9 @@ $product-capability $orch-add-feature $react-patterns $tdd-workflow
 
 ```text
 $brownfield-retrospective $react-patterns $react-testing $tdd-workflow $verification-loop
+【全栈优化共同规则｜本段优先于下方场景专项描述】
+本任务以完整业务链路为审查单位，不能只检查当前仓库的单端代码。先核对 Backend、Flutter、Admin 三仓 main 的真实代码、文档、HEAD 与工作区；还原用户入口→前端状态→REST/WS→Backend Handler→Logic→DS→Repo→数据库→响应/事件→客户端状态的适用调用链，标记 CURRENT/TARGET/LOCKED/UNKNOWN/NOT_VERIFIED。建立改动前行为、接口/数据契约、权限、持久化、错误、性能和测试基线；识别根因所在仓库及所有消费者。优先补充能复现问题的测试，再实施最小行为保持修复；契约变化必须评估请求/响应字段、类型/可空性、错误码、枚举、分页、时间、ID、事件/ACK、迁移及旧版本兼容。按仓库职责协同修复 Backend、Flutter、Admin；未修改的消费端仍须做适用契约回归。完成真实联调、异常/权限/并发/重试/恢复验证和改动前后证据对比。不得以 UI 修饰、Mock 通过或单仓测试替代完整链路验收；原场景专项检查是补充，不得缩窄全栈范围。
+
 
 业务场景：AI 角色版本、能力策略与知识库发布治理。客户信息：[填写 AI 产品角色、管理者权限、目标助手、知识来源和验收指标]。本次范围：[填写角色模板、知识库、Onboarding 或 Agent 管理功能]。
 
@@ -800,6 +925,13 @@ $brownfield-retrospective $react-patterns $react-testing $tdd-workflow $verifica
 
 ```text
 $test-collaboration $ai-regression-testing $react-testing $verification-loop
+【测试模式选择｜必须先确定一种模式，不能混为一谈】
+测试模式：[前后端联调测试 / 仅前端测试 / 仅后端测试]。若输入未指定，先询问这一项，不得自行猜测。
+- 前后端联调测试：适用于真实 API/WS、数据库和客户端完整业务流程验收。输入需有 Backend 与客户端版本/地址、契约、隔离账号/合成数据、环境及断言。必须验证真实请求响应、认证授权、持久化、客户端状态、事件/ACK（适用时）、异常和恢复；Mock 不能代替真实联调。交付版本/环境清单、契约对照、脱敏请求响应、数据与 UI 证据、逐项结果。验收以真实端到端链路通过为准。
+- 仅前端测试：适用于后端不可用或不在范围内的 Flutter/Admin 页面、组件、状态、本地数据和 API 适配测试。输入需有前端仓库/平台、功能范围、真实 API/WS 契约、Mock/Fixture、设备/浏览器及预期交互。Mock 必须忠实契约；覆盖加载/成功/空/错误/超时/重试/权限、并发/重复提交/生命周期和本地状态。交付测试矩阵、Mock 对照、命令/退出码、报告/截图及待联调事项。验收只证明前端行为；后端及真实网络标记 NOT VERIFIED。
+- 仅后端测试：适用于 API/WS、业务逻辑、数据库、事务、迁移、权限、安全、幂等/并发/故障恢复测试。输入需有 Backend 版本、契约、隔离数据库/环境、合成数据、角色权限矩阵及业务断言。覆盖真实路由与分层调用、正反边界、持久化、错误码、兼容和 Action/ACK（适用时）；Mock Repo 不得冒充数据库集成。交付调用链/测试资产矩阵、契约与数据库证据、命令/退出码及消费者风险。验收只证明后端范围；客户端联调标记 NOT VERIFIED。
+三种模式均默认只测试、不修改业务实现；先复用测试资产，禁止删断言、扩大 skip、降低阈值或伪造 PASS。逐项报告 PASS/FAIL/BLOCKED/NOT RUN/NOT APPLICABLE；缺环境、设备或外部依赖必须如实标记。
+
 
 业务场景：AI 角色版本、能力策略与知识库发布治理。客户信息：[填写 AI 产品角色、管理者权限、目标助手、知识来源和验收指标]。本次范围：[填写角色模板、知识库、Onboarding 或 Agent 管理功能]。
 
@@ -828,6 +960,9 @@ $test-collaboration $ai-regression-testing $react-testing $verification-loop
 
 ```text
 $product-capability $orch-add-feature $react-patterns $tdd-workflow
+【全栈交付共同规则｜本段优先于下方场景专项描述】
+本任务以完整业务功能为交付单位，不能缩减为当前仓库的单端任务。先核对 Backend、Flutter、Admin 三仓 main 的真实代码、文档、HEAD 与工作区；确定业务链路、三仓主责/配合范围及 CURRENT/TARGET/LOCKED/UNKNOWN/NOT_VERIFIED。先盘点复用能力，再形成业务流程、状态机、API/WS/数据契约（路径、认证授权、字段类型/可空性、错误码、枚举、分页、时间、ID、事件/ACK）、数据归属、迁移兼容和失败恢复约定。按依赖顺序分别实施 Backend（Handler→Logic→DS→Repo）、Flutter（页面/状态/Repository/本地数据/编译及运行时 feature gate）、Admin（React 模块/public.ts/EntityId/缓存/RBAC）；只改需要变更的仓库，但必须评估所有实际消费者。完成提供方与消费方契约核对、真实前后端联调、异常/权限/重复请求/超时/恢复验证及跨端回归。各端独立编译或 Mock 通过不等于功能完成；交付需求-实现-测试映射、改动仓库与文件、契约/迁移说明、真实命令和退出码、联调证据、风险及未验证项。原场景专项检查是补充，不得缩窄以上全栈范围。
+
 
 业务场景：客服坐席开通、扫码登录与失权恢复治理。客户信息：[填写组织/工作区结构、客服管理员权限、坐席角色和验收指标]。本次范围：[填写 provisioning、QR login、seat API、工作台或授权恢复功能]。
 
@@ -846,6 +981,9 @@ $product-capability $orch-add-feature $react-patterns $tdd-workflow
 
 ```text
 $brownfield-retrospective $react-patterns $react-testing $tdd-workflow $verification-loop
+【全栈优化共同规则｜本段优先于下方场景专项描述】
+本任务以完整业务链路为审查单位，不能只检查当前仓库的单端代码。先核对 Backend、Flutter、Admin 三仓 main 的真实代码、文档、HEAD 与工作区；还原用户入口→前端状态→REST/WS→Backend Handler→Logic→DS→Repo→数据库→响应/事件→客户端状态的适用调用链，标记 CURRENT/TARGET/LOCKED/UNKNOWN/NOT_VERIFIED。建立改动前行为、接口/数据契约、权限、持久化、错误、性能和测试基线；识别根因所在仓库及所有消费者。优先补充能复现问题的测试，再实施最小行为保持修复；契约变化必须评估请求/响应字段、类型/可空性、错误码、枚举、分页、时间、ID、事件/ACK、迁移及旧版本兼容。按仓库职责协同修复 Backend、Flutter、Admin；未修改的消费端仍须做适用契约回归。完成真实联调、异常/权限/并发/重试/恢复验证和改动前后证据对比。不得以 UI 修饰、Mock 通过或单仓测试替代完整链路验收；原场景专项检查是补充，不得缩窄全栈范围。
+
 
 业务场景：客服坐席开通、扫码登录与失权恢复治理。客户信息：[填写组织/工作区结构、客服管理员权限、坐席角色和验收指标]。本次范围：[填写 provisioning、QR login、seat API、工作台或授权恢复功能]。
 
@@ -864,6 +1002,13 @@ $brownfield-retrospective $react-patterns $react-testing $tdd-workflow $verifica
 
 ```text
 $test-collaboration $ai-regression-testing $react-testing $verification-loop
+【测试模式选择｜必须先确定一种模式，不能混为一谈】
+测试模式：[前后端联调测试 / 仅前端测试 / 仅后端测试]。若输入未指定，先询问这一项，不得自行猜测。
+- 前后端联调测试：适用于真实 API/WS、数据库和客户端完整业务流程验收。输入需有 Backend 与客户端版本/地址、契约、隔离账号/合成数据、环境及断言。必须验证真实请求响应、认证授权、持久化、客户端状态、事件/ACK（适用时）、异常和恢复；Mock 不能代替真实联调。交付版本/环境清单、契约对照、脱敏请求响应、数据与 UI 证据、逐项结果。验收以真实端到端链路通过为准。
+- 仅前端测试：适用于后端不可用或不在范围内的 Flutter/Admin 页面、组件、状态、本地数据和 API 适配测试。输入需有前端仓库/平台、功能范围、真实 API/WS 契约、Mock/Fixture、设备/浏览器及预期交互。Mock 必须忠实契约；覆盖加载/成功/空/错误/超时/重试/权限、并发/重复提交/生命周期和本地状态。交付测试矩阵、Mock 对照、命令/退出码、报告/截图及待联调事项。验收只证明前端行为；后端及真实网络标记 NOT VERIFIED。
+- 仅后端测试：适用于 API/WS、业务逻辑、数据库、事务、迁移、权限、安全、幂等/并发/故障恢复测试。输入需有 Backend 版本、契约、隔离数据库/环境、合成数据、角色权限矩阵及业务断言。覆盖真实路由与分层调用、正反边界、持久化、错误码、兼容和 Action/ACK（适用时）；Mock Repo 不得冒充数据库集成。交付调用链/测试资产矩阵、契约与数据库证据、命令/退出码及消费者风险。验收只证明后端范围；客户端联调标记 NOT VERIFIED。
+三种模式均默认只测试、不修改业务实现；先复用测试资产，禁止删断言、扩大 skip、降低阈值或伪造 PASS。逐项报告 PASS/FAIL/BLOCKED/NOT RUN/NOT APPLICABLE；缺环境、设备或外部依赖必须如实标记。
+
 
 业务场景：客服坐席开通、扫码登录与失权恢复治理。客户信息：[填写组织/工作区结构、客服管理员权限、坐席角色和验收指标]。本次范围：[填写 provisioning、QR login、seat API、工作台或授权恢复功能]。
 
