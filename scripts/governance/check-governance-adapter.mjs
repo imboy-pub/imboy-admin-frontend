@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 
-const TEST_RE = /(?:^|\/)(?:tests?|__tests__)\/.*\.(?:test|spec)\.[cm]?[jt]sx?$/;
+const TEST_RE = /(?:^|\/)(?:[^/]+\.)?(?:test|spec)\.[cm]?[jt]sx?$/;
 const BASELINE_RE = /(?:baseline|ratchet|allowlist)\.(?:json|ya?ml|txt|tsv)$/i;
 const COVERAGE_RE = /(?:coverage|nyc|codecov|jest|vitest).*(?:config|\.ya?ml|\.json)$|(?:\.nycrc|codecov\.yml)$/i;
 
