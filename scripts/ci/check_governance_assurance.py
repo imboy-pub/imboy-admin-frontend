@@ -24,8 +24,12 @@ ASSERTION = re.compile(
     r"|\bassert\.(?:equal|deepEqual|strictEqual|notEqual|notDeepEqual|ok|throws|rejects|match)\s*\("
     r"|\b(?:it|test|describe)\.(?:skip|only|todo)\s*\("
     r"|\b(?:test|it|describe)\s*\([^,\n]*,\s*\{\s*skip\s*:"
-    r"|\b(?:toBe|toEqual|toStrictEqual|toContain|toThrow|toHaveBeenCalled|"
-    r"toHaveBeenCalledWith|toMatch|toBeTruthy|toBeFalsy)\s*\("
+    # Jest/Vitest matcher family: cover current and future toXxx(...) APIs.
+    r"|\bto[A-Z][A-Za-z0-9_]*\s*\("
+    # Node assert module methods, including strict/deep and negative variants.
+    r"|\bassert\.(?:fail|ok|equal|notEqual|strictEqual|notStrictEqual|deepEqual|"
+    r"notDeepEqual|deepStrictEqual|notDeepStrictEqual|throws|doesNotThrow|rejects|"
+    r"doesNotReject|match|doesNotMatch|ifError|snapshot|partialDeepStrictEqual)\s*\("
     r")"
 )
 
@@ -148,16 +152,26 @@ def is_baseline(path: str) -> bool:
     )
 
 
+def strip_js_comments_and_strings(source: str) -> str:
+    """Remove non-code JS/TS tokens before looking for removed assertions."""
+    token = re.compile(
+        r'''(?s)"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|/\*.*?\*/|//[^\r\n]*'''
+    )
+    return token.sub(lambda match: "\n" * match.group(0).count("\n"), source)
+
+
 def removed_test_assurance(root: Path, base: str, head: str,
                            changes: list[tuple[str, str]]) -> bool:
     modified = [path for status, path in changes if status == "M" and is_test(path)]
     if not modified:
         return False
     diff = run_git(root, "diff", "--unified=0", f"{base}...{head}", "--", *modified).decode("utf-8")
-    return any(
-        line.startswith("-") and not line.startswith("---") and ASSERTION.search(line[1:])
-        for line in diff.splitlines()
+    removed = "\n".join(
+        line[1:] for line in diff.splitlines()
+        if line.startswith("-") and not line.startswith("---")
     )
+    executable = strip_js_comments_and_strings(removed)
+    return any(ASSERTION.search(line) for line in executable.splitlines())
 
 
 def blob_sha(root: Path, revision: str, path: str) -> str | None:

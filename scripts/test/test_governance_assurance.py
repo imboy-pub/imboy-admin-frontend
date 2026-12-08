@@ -106,7 +106,15 @@ class AdminGovernanceAssuranceTests(unittest.TestCase):
             "    expect(actual).toEqual(expected);\n",
             "    expectTypeOf(actual).toMatchTypeOf(expected);\n",
             "    assert.equal(actual, expected);\n",
-            "    expect(page).toHaveURL('/home');\n",
+            "    assert.deepStrictEqual(actual, expected);\n",
+            "    assert.notStrictEqual(actual, expected);\n",
+            "    assert.doesNotThrow(() => run());\n",
+            "    expect(actual).toMatchObject(expected);\n",
+            "    expect(actual).toHaveProperty('id');\n",
+            "    expect(actual).toBeDefined();\n",
+            "    expect(actual).toBeNull();\n",
+            "    expect(actual).toBeGreaterThan(0);\n",
+            "    expect(run).toThrowError('bad');\n",
             "    test.skip('not ready', () => {});\n",
             "    it.only('focused test', () => {});\n",
         ):
@@ -121,6 +129,23 @@ class AdminGovernanceAssuranceTests(unittest.TestCase):
                     ), assertion)
                 finally:
                     tmp.cleanup()
+
+    def test_assertion_lookalikes_in_comments_and_strings_are_ignored(self):
+        before = (
+            "it('renders', () => {\n"
+            "  // expect(actual).toMatchObject(expected);\n"
+            "  const note = \"expect(actual).toHaveProperty('id')\";\n"
+            "  /* expect(actual).toBeDefined(); */\n"
+            "});\n"
+        )
+        after = "it('renders', () => {});\n"
+        tmp, root, base, head = self.git_fixture(before, after)
+        try:
+            self.assertFalse(gate.removed_test_assurance(
+                root, base, head, [("M", "src/features/foo.test.tsx")]
+            ))
+        finally:
+            tmp.cleanup()
 
     def test_test_file_patterns_cover_src_and_playwright(self):
         for path in (
