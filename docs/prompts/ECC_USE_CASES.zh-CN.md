@@ -285,9 +285,6 @@ $test-collaboration $ai-regression-testing $react-testing $verification-loop
 
 当前代码/测试定位锚点：src/modules/identity/、src/pages/users/、src/pages/admins/、src/pages/roles/、src/components/auth/；优先复用 UserListPage.test.tsx、AdminListPage.test.tsx、RolePermissionPage.test.tsx、auth.test.tsx。核验平台管理员与普通用户身份、角色权限矩阵、路由守卫和服务端授权。
 
-针对 AI 生成代码特别检查 mock/sandbox 与真实路径不一致、数据库查询/写入字段遗漏、序列化遗漏、仅测 happy path、异常吞掉、重试重复副作用和测试 fixture 迎合实现。只新增有区分力的测试，不复制重复用例、不降低阈值、不扩大 skip。bun run test（必须 --isolate）、bun run check 和仓库现有 Playwright 配置；禁止改用 Vitest/Jest。
-
-逐项报告 PASS/FAIL/BLOCKED/NOT RUN、真实命令、退出码、测试数量和证据位置。发现缺陷先提供复现和最小修复建议；未经授权不修改业务代码。不得把未执行或环境缺失标记为 PASS。
 ```
 
 #### ECC-103 · 客户社区运营后台复刻
@@ -332,9 +329,6 @@ $test-collaboration $ai-regression-testing $react-testing $verification-loop
 
 当前代码/测试定位锚点：src/modules/channels/、groups/、moments/、social_graph/；src/pages/channels/、groups/、moments/；测试入口包括 ChannelAdminPage.test.tsx、GroupListPage.test.tsx、MomentListPage.test.tsx、social_graph/api/social_graph.test.ts。核验社区内容、群治理、频道订阅和关系数据的边界。
 
-针对 AI 生成代码特别检查 mock/sandbox 与真实路径不一致、数据库查询/写入字段遗漏、序列化遗漏、仅测 happy path、异常吞掉、重试重复副作用和测试 fixture 迎合实现。只新增有区分力的测试，不复制重复用例、不降低阈值、不扩大 skip。bun run test（必须 --isolate）、bun run check 和仓库现有 Playwright 配置；禁止改用 Vitest/Jest。
-
-逐项报告 PASS/FAIL/BLOCKED/NOT RUN、真实命令、退出码、测试数量和证据位置。发现缺陷先提供复现和最小修复建议；未经授权不修改业务代码。不得把未执行或环境缺失标记为 PASS。
 ```
 
 #### ECC-104 · 客户企业管理控制台复刻
@@ -379,9 +373,6 @@ $test-collaboration $ai-regression-testing $react-testing $verification-loop
 
 当前代码/测试定位锚点：src/modules/enterprise_access/、enterprise_business/、enterprise_apps/、organization/；src/pages/workspaces/；测试入口包括 enterprise_business/api/offboarding.test.ts、enterprise_apps/api/contracts.test.ts、organization/api/createOrganization.test.ts、EnterpriseBusinessPage.orgWorkspace.test.tsx、WorkspaceDetailPage.test.tsx。不要自行把 Organization 推导为租户隔离边界。
 
-针对 AI 生成代码特别检查 mock/sandbox 与真实路径不一致、数据库查询/写入字段遗漏、序列化遗漏、仅测 happy path、异常吞掉、重试重复副作用和测试 fixture 迎合实现。只新增有区分力的测试，不复制重复用例、不降低阈值、不扩大 skip。bun run test（必须 --isolate）、bun run check 和仓库现有 Playwright 配置；禁止改用 Vitest/Jest。
-
-逐项报告 PASS/FAIL/BLOCKED/NOT RUN、真实命令、退出码、测试数量和证据位置。发现缺陷先提供复现和最小修复建议；未经授权不修改业务代码。不得把未执行或环境缺失标记为 PASS。
 ```
 
 #### ECC-105 · 客户客服运营中心复刻
@@ -426,9 +417,6 @@ $test-collaboration $ai-regression-testing $react-testing $verification-loop
 
 当前代码/测试定位锚点：src/modules/customer_service/、src/modules/customer_service/seat/、src/modules/customer_service/pages/；测试入口包括 platformSessions.test.ts、provisioning.test.ts、SeatWorkspacePage.test.tsx、workbenchApi.test.ts、sessionActions.test.tsx。重点核验坐席身份、组织范围、会话状态、SSE 与撤销。
 
-针对 AI 生成代码特别检查 mock/sandbox 与真实路径不一致、数据库查询/写入字段遗漏、序列化遗漏、仅测 happy path、异常吞掉、重试重复副作用和测试 fixture 迎合实现。只新增有区分力的测试，不复制重复用例、不降低阈值、不扩大 skip。bun run test（必须 --isolate）、bun run check 和仓库现有 Playwright 配置；禁止改用 Vitest/Jest。
-
-逐项报告 PASS/FAIL/BLOCKED/NOT RUN、真实命令、退出码、测试数量和证据位置。发现缺陷先提供复现和最小修复建议；未经授权不修改业务代码。不得把未执行或环境缺失标记为 PASS。
 ```
 
 #### ECC-106 · 客户 AI 助手和集成治理后台复刻
@@ -473,9 +461,6 @@ $test-collaboration $ai-regression-testing $react-testing $verification-loop
 
 当前代码/测试定位锚点：src/modules/ai_agent/、agent-hub/、bots/、plugin_management/、src/pages/ai-hub/、mcp-governance/；测试入口包括 AiAgentListPage.test.tsx、AiRolesPage.test.tsx、KnowledgeConfigPage.test.tsx、bots/api/public.test.ts、plugin_management/api/plugins.test.ts。区分 Agent、Bot、MCP client/grant 与插件权限。
 
-针对 AI 生成代码特别检查 mock/sandbox 与真实路径不一致、数据库查询/写入字段遗漏、序列化遗漏、仅测 happy path、异常吞掉、重试重复副作用和测试 fixture 迎合实现。只新增有区分力的测试，不复制重复用例、不降低阈值、不扩大 skip。bun run test（必须 --isolate）、bun run check 和仓库现有 Playwright 配置；禁止改用 Vitest/Jest。
-
-逐项报告 PASS/FAIL/BLOCKED/NOT RUN、真实命令、退出码、测试数量和证据位置。发现缺陷先提供复现和最小修复建议；未经授权不修改业务代码。不得把未执行或环境缺失标记为 PASS。
 ```
 
 #### ECC-107 · 客户 SaaS 运营与财务后台复刻
@@ -520,9 +505,6 @@ $test-collaboration $ai-regression-testing $react-testing $verification-loop
 
 当前代码/测试定位锚点：src/modules/finance/、src/pages/billing-plans/、billing-subscriptions/、billing-invoices/、payment-transactions/、recharge-orders/、finance-report/、wallets/、withdrawals/；测试入口包括 src/pages/pricing/PricingPage.test.tsx；对缺少专用测试的 finance API/列表页明确登记覆盖缺口，不假设已有测试。核验金额精度、币种、订单/订阅状态、支付对账和只读报表边界。
 
-针对 AI 生成代码特别检查 mock/sandbox 与真实路径不一致、数据库查询/写入字段遗漏、序列化遗漏、仅测 happy path、异常吞掉、重试重复副作用和测试 fixture 迎合实现。只新增有区分力的测试，不复制重复用例、不降低阈值、不扩大 skip。bun run test（必须 --isolate）、bun run check 和仓库现有 Playwright 配置；禁止改用 Vitest/Jest。
-
-逐项报告 PASS/FAIL/BLOCKED/NOT RUN、真实命令、退出码、测试数量和证据位置。发现缺陷先提供复现和最小修复建议；未经授权不修改业务代码。不得把未执行或环境缺失标记为 PASS。
 ```
 
 #### ECC-119 · 举报、审核与申诉后台
@@ -567,9 +549,6 @@ $test-collaboration $ai-regression-testing $react-testing $verification-loop
 
 当前代码/测试定位锚点：src/modules/reports/、src/pages/content-moderation/、src/pages/reports/、src/pages/moments/；测试入口包括 AppealReviewPage.test.tsx、ContentReviewQueuePage.time.test.tsx、ReportCenterPage.test.tsx、ReportActionPanel.test.tsx、MomentReportPage.test.tsx。核验举报、审核、申诉的权限、状态机和操作审计。
 
-针对 AI 生成代码特别检查 mock/sandbox 与真实路径不一致、数据库查询/写入字段遗漏、序列化遗漏、仅测 happy path、异常吞掉、重试重复副作用和测试 fixture 迎合实现。只新增有区分力的测试，不复制重复用例、不降低阈值、不扩大 skip。bun run test（必须 --isolate）、bun run check 和仓库现有 Playwright 配置；禁止改用 Vitest/Jest。
-
-逐项报告 PASS/FAIL/BLOCKED/NOT RUN、真实命令、退出码、测试数量和证据位置。发现缺陷先提供复现和最小修复建议；未经授权不修改业务代码。不得把未执行或环境缺失标记为 PASS。
 ```
 
 #### ECC-120 · 公告、反馈与平台运营
@@ -614,9 +593,6 @@ $test-collaboration $ai-regression-testing $react-testing $verification-loop
 
 当前代码/测试定位锚点：src/pages/announcements/、src/pages/feedback/、src/pages/analytics/、src/modules/ops_governance/api/feedback.ts；测试入口包括 AnnouncementListPage.test.tsx、AnnouncementFormDialog.test.tsx、FeedbackListPage.test.tsx、AnalyticsPage.test.tsx、feedbackPureFunctions.test.ts。区分公告发布、用户反馈、聚合指标与审计日志。
 
-针对 AI 生成代码特别检查 mock/sandbox 与真实路径不一致、数据库查询/写入字段遗漏、序列化遗漏、仅测 happy path、异常吞掉、重试重复副作用和测试 fixture 迎合实现。只新增有区分力的测试，不复制重复用例、不降低阈值、不扩大 skip。bun run test（必须 --isolate）、bun run check 和仓库现有 Playwright 配置；禁止改用 Vitest/Jest。
-
-逐项报告 PASS/FAIL/BLOCKED/NOT RUN、真实命令、退出码、测试数量和证据位置。发现缺陷先提供复现和最小修复建议；未经授权不修改业务代码。不得把未执行或环境缺失标记为 PASS。
 ```
 
 #### ECC-121 · 插件、企业应用与集成治理后台
@@ -661,9 +637,6 @@ $test-collaboration $ai-regression-testing $react-testing $verification-loop
 
 当前代码/测试定位锚点：src/modules/plugin_management/、enterprise_apps/、enterprise_access/、src/pages/mcp-governance/、src/pages/settings/SSOConfigPage.tsx；测试入口包括 plugin_management/api/plugins.test.ts、enterprise_apps/api/contracts.test.ts、secretOnetime.test.ts、enterprise_access/preset.test.ts、SSOConfigPage.test.tsx。核验插件授权、企业应用凭据、一次性密钥、SSO state/nonce 与 MCP grant 生命周期。
 
-针对 AI 生成代码特别检查 mock/sandbox 与真实路径不一致、数据库查询/写入字段遗漏、序列化遗漏、仅测 happy path、异常吞掉、重试重复副作用和测试 fixture 迎合实现。只新增有区分力的测试，不复制重复用例、不降低阈值、不扩大 skip。bun run test（必须 --isolate）、bun run check 和仓库现有 Playwright 配置；禁止改用 Vitest/Jest。
-
-逐项报告 PASS/FAIL/BLOCKED/NOT RUN、真实命令、退出码、测试数量和证据位置。发现缺陷先提供复现和最小修复建议；未经授权不修改业务代码。不得把未执行或环境缺失标记为 PASS。
 ```
 
 #### ECC-122 · AI 角色版本、能力策略与知识库发布治理
@@ -730,7 +703,6 @@ $test-collaboration $ai-regression-testing $react-testing $verification-loop
 
 优先检查 src/modules/ai_agent/api/public.test.ts、AiRolesPage.test.tsx、KnowledgeConfigPage.test.tsx、OnboardingConfigPage.test.tsx、AiAgentListPage.test.tsx。执行 bun run test（必须 --isolate）和 bun run check；真实后端或模型联调未执行时标记 BLOCKED/NOT RUN，不得以 mock 结果替代。
 
-逐项报告 PASS/FAIL/BLOCKED/NOT RUN、命令、退出码、测试数量和证据位置；不得将“配置保存成功”写成“模型回答质量通过”。
 ```
 
 #### ECC-123 · 客服坐席开通、扫码登录与失权恢复治理
@@ -799,7 +771,6 @@ $test-collaboration $ai-regression-testing $react-testing $verification-loop
 
 优先检查 provisioning.test.ts、CsProvisioningWizardPage.test.tsx、qrLoginSession.test.ts、seatApiClient.test.ts、seatAuthStore.test.ts、SeatWorkspacePage.revocation.test.tsx、workbenchApi.test.ts 和相关 RBAC tests。执行 bun run test（必须 --isolate）及 bun run check；真实后端、浏览器/多端或外部 QR 扫码未执行时标记 BLOCKED/NOT RUN。
 
-逐项报告 PASS/FAIL/BLOCKED/NOT RUN、命令、退出码、测试数和证据位置。不得把合成 token 的测试说成真实账号验收。
 ```
 
 ## 维护说明
