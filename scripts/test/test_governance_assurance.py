@@ -100,6 +100,48 @@ class AdminGovernanceAssuranceTests(unittest.TestCase):
             self.assertTrue(any("shell success fallback" in item for item in errors), errors)
             self.assertTrue(any("job-level continue-on-error" in item for item in errors), errors)
 
+    def test_atomgit_pull_request_payload_normalizes_labels_body_and_shas(self):
+        payload = {
+            "event_type": "merge_request",
+            "git_commit_no": "b" * 40,
+            "git_target_branch_commit_no": "a" * 40,
+            "labels": [{"name": "test-assurance-approved"}],
+            "object_attributes": {
+                "iid": 27,
+                "description": "Test assurance rationale: reviewed replacement.",
+            },
+        }
+        event = gate.normalize_pr_event(payload)
+        self.assertEqual(
+            {"pull_request": {
+                "labels": [{"name": "test-assurance-approved"}],
+                "body": "Test assurance rationale: reviewed replacement.",
+            }},
+            event,
+        )
+        self.assertEqual(("a" * 40, "b" * 40), gate.event_revisions(payload))
+
+    def test_atomgit_pull_request_payload_missing_labels_fails_closed(self):
+        payload = {
+            "event_type": "merge_request",
+            "git_commit_no": "b" * 40,
+            "git_target_branch_commit_no": "a" * 40,
+            "object_attributes": {"iid": 27, "description": ""},
+        }
+        self.assertIsNone(gate.normalize_pr_event(payload))
+
+    def test_atomgit_context_pull_request_payload_is_supported(self):
+        payload = {"pull_request": {
+            "body": "Test assurance rationale: approved.",
+            "labels": [{"name": "test-assurance-approved"}],
+            "base": {"sha": "a" * 40},
+            "head": {"sha": "b" * 40},
+        }}
+        self.assertEqual(("a" * 40, "b" * 40), gate.event_revisions(payload))
+        self.assertIn("test-assurance-approved", {
+            x["name"] for x in gate.normalize_pr_event(payload)["pull_request"]["labels"]
+        })
+
     def test_vitest_and_playwright_assertion_removals_are_detected(self):
         for assertion in (
             "    expect(actual).toBe(expected);\n",
