@@ -59,6 +59,18 @@ jobs:
       - name: Knip dead-code
         run: bun run deadcode
 
+      # #177 模块边界增量门禁：TS Compiler API 解析全仓静态导入/动态导入/重导出，
+      # 跨模块只允许走 manifest 声明的公共面。规则真源：
+      # scripts/module-boundary/manifest.json（含精确例外清单）。
+      # 该步为非零容忍门：新增跨模块深导入、模块未声明、入口缺失、内部 specifier
+      # 解析失败、例外过期任一出现即令 job 失败（不完整扫描不得报 PASS）。
+      - name: Module boundary gate (#177)
+        run: bun run check:module-boundary
+
+      # 门禁自身的负向测试：证明上述门禁在越界时真的会红。
+      - name: Module boundary gate negative tests (#177)
+        run: bun run test:module-boundary
+
   # ----------------------------------------------------------------
   # 1b) Changed-file source size ratchet — shared three-repo standard
   #     Production: 1200 lines / Tests: 2000 lines

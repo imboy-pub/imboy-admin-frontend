@@ -21,7 +21,7 @@ import {
 } from '../api/pureFunctions'
 import { changeSystemStatus, getSystemDetail, newIdempotencyKey } from '../api/public'
 import { hasVisibleSecret } from '../api/secretOnetime'
-import { SecretOncePanel } from '@/modules/enterprise_apps/components/SecretOncePanel'
+import { SecretOncePanel } from '@/modules/enterprise_apps'
 import { AccessKeyPanel } from '../components/AccessKeyPanel'
 import { SystemBindingPanel } from '../components/SystemBindingPanel'
 import { SystemDisplayNamePanel } from '../components/SystemDisplayNamePanel'

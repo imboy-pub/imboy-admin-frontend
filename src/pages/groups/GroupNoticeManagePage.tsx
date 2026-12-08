@@ -21,7 +21,7 @@ import {
   getGroupNoticeDetailPayload,
   getGroupNoticesPayload,
   GroupNotice,
-} from '@/modules/groups/api/enhancements'
+} from '@/modules/groups/api'
 import { formatOptionalDate } from '@/lib/utils'
 import { exportCsv, type CsvColumn } from '@/lib/csvExport'
 import { useAdminPermission } from '@/hooks/useAdminPermission'

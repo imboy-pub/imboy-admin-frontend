@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import type { User } from '@/types/user'
-import { searchUsersPayload } from '@/modules/identity/api/users'
+import { searchUsersPayload } from '@/modules/identity/api'
 import { classifyOrgError, isUserSelectableForOwner } from '../api/pureFunctions'
 
 interface UserSearchSelectProps {

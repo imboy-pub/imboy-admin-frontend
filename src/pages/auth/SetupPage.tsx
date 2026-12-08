@@ -16,8 +16,7 @@ import {
   CardTitle,
 } from '@/components/ui/card'
 import { LoadingState } from '@/components/shared'
-import { getSetupStatus, initSetup } from '@/modules/identity/api/setup'
-import { getLoginPage } from '@/modules/identity/api/auth'
+import { getLoginPage, getSetupStatus, initSetup } from '@/modules/identity/api'
 import { encryptLoginPassword } from '@/lib/passwordCrypto'
 
 /**

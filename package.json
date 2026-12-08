@@ -30,7 +30,9 @@
     "lint:fix": "eslint . --fix",
     "typecheck": "tsc --noEmit -p tsconfig.app.json",
     "deadcode": "knip",
-    "check": "eslint . && tsc --noEmit -p tsconfig.app.json && knip",
+    "check:module-boundary": "bun scripts/module-boundary/check.mts",
+    "test:module-boundary": "bun test ./scripts/test/module-boundary-check.test.ts",
+    "check": "eslint . && tsc --noEmit -p tsconfig.app.json && knip && bun run check:module-boundary",
     "licenses:generate": "bun scripts/generate-third-party-licenses.mts",
     "licenses:check": "bun scripts/generate-third-party-licenses.mts --check",
     "postinstall": "bash scripts/ts6-sidecar.sh"
