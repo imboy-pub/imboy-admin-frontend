@@ -205,12 +205,12 @@ describe('refundChannelOrder', () => {
   })
 
   it('surfaces the backend business error envelope to the caller', async () => {
-    mutableClient.post = async () => ({
-      data: { code: 1, msg: '订单状态不允许退款', msg_en: 'not refundable', payload: null },
-    })
+    // 真实链路：axios 响应拦截器把非零 code 转为 ApiError（含 msg）后 reject；
+    // mock 以同型错误模拟，断言 api 层不吞错、msg 原样上抛给 UI toast。
+    mutableClient.post = async () => {
+      throw Object.assign(new Error('请求失败'), { code: 1, msg: '订单状态不允许退款' })
+    }
 
-    // client response interceptor rejects non-zero codes with ApiError; the api
-    // layer must not swallow it so the UI toast can render the backend message.
     let rejected: unknown
     try {
       await refundChannelOrder('CO-BAD', 'reason')

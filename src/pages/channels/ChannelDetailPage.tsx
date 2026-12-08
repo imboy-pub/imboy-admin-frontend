@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, Loader2, Pencil, Trash2, Users, MessageSquare, Shield, FileText, DollarSign } from 'lucide-react'
+import { ArrowLeft, Loader2, Pencil, Trash2, Users, MessageSquare, Shield, FileText, DollarSign, Receipt } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -17,6 +17,7 @@ import { useAdminPermission } from '@/hooks/useAdminPermission'
 import { getErrorMessage } from '@/lib/errorUtils'
 import { Select } from '@/components/ui/select'
 import { ChannelDiscussionPanel } from './ChannelDiscussionPanel'
+import { ChannelOrdersPanel } from './ChannelOrdersPanel'
 
 type ChannelForm = {
   name: string
@@ -182,6 +183,8 @@ export function ChannelDetailPage() {
     { key: 'overview', label: '概览', icon: FileText },
     { key: 'subscribers', label: '订阅者', icon: Users },
     { key: 'admins', label: '管理员', icon: Shield },
+    // 订单运营入口仅付费频道展示（对齐频道价格卡的条件）
+    ...(channel.access_type === 1 ? [{ key: 'orders', label: '订单', icon: Receipt }] : []),
   ]
 
   const statsCards = [
@@ -627,6 +630,13 @@ onClick={() => {
       </Tabs>
 
       {channel.scope === 'personal' && channel.status === 1 && <ChannelDiscussionPanel channelId={channelId} canManage={canUpdateChannel && canManageDiscussionGroup} />}
+
+      {/* 订单 Tab 内容（付费频道） */}
+      {channel.access_type === 1 && (
+        <TabsContent value="orders">
+          <ChannelOrdersPanel channelId={channelId} />
+        </TabsContent>
+      )}
 
       <ConfirmDialog
         open={canDeleteChannel && showConfirm}

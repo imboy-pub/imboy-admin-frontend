@@ -362,3 +362,100 @@ export async function setChannelPrice(
   const response = await client.put(`/channel/${channelId}/price`, data)
   return response.data
 }
+
+// ---------------------------------------------------------------------------
+// 频道订单运营（G-A01，retro 2026-12-08）
+// 端点权威：imboy/src/adm/adm_channel_handler.erl（orders / refund_order）
+// 状态映射权威：imboy/src/repo/channel_order_repo.erl:37-42
+//   0 pending / 1 paid / 2 refunded / 3 cancelled / 4 expired / 5 refunding
+// ---------------------------------------------------------------------------
+
+export type ChannelOrderStatusKey =
+  | 'pending'
+  | 'paid'
+  | 'refunded'
+  | 'cancelled'
+  | 'expired'
+  | 'refunding'
+
+/** 订单状态徽标映射：逐值对齐 channel_order_repo 权威宏。 */
+export const CHANNEL_ORDER_STATUS_MAP: Record<number, { key: ChannelOrderStatusKey; label: string }> = {
+  0: { key: 'pending', label: '待支付' },
+  1: { key: 'paid', label: '已支付' },
+  2: { key: 'refunded', label: '已退款' },
+  3: { key: 'cancelled', label: '已取消' },
+  4: { key: 'expired', label: '已过期' },
+  5: { key: 'refunding', label: '退款中' },
+}
+
+/** 运营端可发起退款的订单状态：已支付(1) 与 退款中(5)。 */
+export const REFUNDABLE_CHANNEL_ORDER_STATUSES: readonly number[] = [1, 5]
+
+export function isRefundableChannelOrderStatus(status: number): boolean {
+  return REFUNDABLE_CHANNEL_ORDER_STATUSES.includes(status)
+}
+
+export interface ChannelOrderUser {
+  id: EntityId
+  account?: string
+  nickname?: string
+  avatar?: string
+  status?: number
+}
+
+export interface ChannelOrder {
+  id: EntityId
+  channel_id: EntityId
+  user_id: EntityId
+  order_no: string
+  /** 金额单位为元（channel_logic_order.erl：网关侧才转分），展示禁走 fenToYuan */
+  amount: number
+  currency: string
+  status: number
+  payment_method: string | null
+  payment_no: string | null
+  payment_at: string | null
+  subscription_start_at: string | null
+  subscription_end_at: string | null
+  expires_at: string | null
+  refund_reason: string | null
+  refund_at: string | null
+  created_at: string
+  updated_at: string | null
+  /** 服务端 enrich_payload_users 附加（user_id → user） */
+  user?: ChannelOrderUser
+}
+
+export interface ChannelOrderListParams {
+  page?: number
+  size?: number
+}
+
+/**
+ * 频道订单列表（管理端，需 channels:read）。
+ * GET /channel/:id/orders — 后端 orders payload 未做 tsid_keys_to_bin 归一，
+ * TSID 精度由 api client 全局 transformResponse（safeParseBigIntJson）兜底，
+ * id/user_id 等 TSID 字段在类型上以 EntityId（string）消费。
+ */
+export async function listChannelOrders(
+  channelId: EntityId,
+  params: ChannelOrderListParams = { page: 1, size: 10 }
+): Promise<PaginatedResponse<ChannelOrder>> {
+  const response = await client.get(`/channel/${channelId}/orders`, { params })
+  return requireApiPayload(response.data, '/channel/:id/orders')
+}
+
+/**
+ * 管理端代发退款（POST /channel/order/refund，RBAC channel_order_refund）。
+ * 后端必填校验：order_no 与 refund_reason 任一为空返回 400。
+ */
+export async function refundChannelOrder(
+  orderNo: string,
+  refundReason: string
+): Promise<{ order_no: string }> {
+  const response = await client.post('/channel/order/refund', {
+    order_no: orderNo,
+    refund_reason: refundReason,
+  })
+  return requireApiPayload(response.data, '/channel/order/refund')
+}

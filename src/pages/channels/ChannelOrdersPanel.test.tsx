@@ -2,7 +2,10 @@ import '../../test/setupDom'
 
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
+import { act } from 'react'
+import { MemoryRouter } from 'react-router-dom'
+import { toast } from 'sonner'
 import { ChannelOrdersPanel } from './ChannelOrdersPanel'
 import client from '../../services/api/client'
 import { useAuthStore } from '../../stores/authStore'
@@ -78,15 +81,41 @@ function ordersResponse(items: ReturnType<typeof makeOrder>[]) {
   }
 }
 
+function rbacMeResponse(permissions: string[]) {
+  return {
+    data: {
+      code: 0,
+      msg: 'ok',
+      payload: {
+        role_id: 1,
+        role_ids: [1],
+        role_name: 'super_admin',
+        permissions,
+        menu_paths: [],
+      },
+    },
+  }
+}
+
 function renderPanel() {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: 0, gcTime: 0 } },
   })
   return render(
     <QueryClientProvider client={queryClient}>
-      <ChannelOrdersPanel channelId="8" />
+      <MemoryRouter initialEntries={['/channels/8']}>
+        <ChannelOrdersPanel channelId="8" />
+      </MemoryRouter>
     </QueryClientProvider>
   )
+}
+
+function findButton(view: { baseElement: HTMLElement }, text: string): HTMLButtonElement {
+  const button = Array.from(view.baseElement.querySelectorAll('button')).find(
+    (btn) => btn.textContent === text
+  )
+  if (!button) throw new Error(`button not found: ${text}`)
+  return button as HTMLButtonElement
 }
 
 describe('ChannelOrdersPanel', () => {
@@ -122,19 +151,7 @@ describe('ChannelOrdersPanel', () => {
     mockSidebarFetch(true)
     mutableClient.get = async (url: string) => {
       if (url === '/rbac/me') {
-        return {
-          data: {
-            code: 0,
-            msg: 'ok',
-            payload: {
-              role_id: 1,
-              role_ids: [1],
-              role_name: 'super_admin',
-              permissions: ['channels:read', 'channel_order_refund'],
-              menu_paths: [],
-            },
-          },
-        }
+        return rbacMeResponse(['channels:read', 'channel_order_refund'])
       }
       if (url === '/channel/8/orders') {
         return ordersResponse([
@@ -146,15 +163,20 @@ describe('ChannelOrdersPanel', () => {
       throw new Error(`unexpected GET url: ${url}`)
     }
 
-    renderPanel()
+    let view: ReturnType<typeof renderPanel>
+    await act(async () => {
+      view = renderPanel()
+    })
 
     await waitFor(() => {
-      expect(screen.getByText('CO-PAID')).toBeDefined()
+      expect(view.container.textContent).toContain('CO-PAID')
     })
-    // 状态徽标逐值对齐权威映射（含 refunding=5）
-    expect(screen.getByText('已支付')).toBeDefined()
-    expect(screen.getByText('退款中')).toBeDefined()
-    expect(screen.getByText('已退款')).toBeDefined()
+    // 状态徽标逐值对齐权威映射（含 refunding=5 → 退款中）
+    expect(view.container.textContent).toContain('CO-REFUNDING')
+    expect(view.container.textContent).toContain('CO-REFUNDED')
+    expect(view.container.textContent).toContain('已支付')
+    expect(view.container.textContent).toContain('退款中')
+    expect(view.container.textContent).toContain('已退款')
   })
 
   it('shows refund action only on paid(1)/refunding(5) rows and completes the refund flow', async () => {
@@ -163,19 +185,7 @@ describe('ChannelOrdersPanel', () => {
     let ordersFetches = 0
     mutableClient.get = async (url: string) => {
       if (url === '/rbac/me') {
-        return {
-          data: {
-            code: 0,
-            msg: 'ok',
-            payload: {
-              role_id: 1,
-              role_ids: [1],
-              role_name: 'super_admin',
-              permissions: ['channels:read', 'channel_order_refund'],
-              menu_paths: [],
-            },
-          },
-        }
+        return rbacMeResponse(['channels:read', 'channel_order_refund'])
       }
       if (url === '/channel/8/orders') {
         ordersFetches += 1
@@ -192,33 +202,44 @@ describe('ChannelOrdersPanel', () => {
       return { data: { code: 0, msg: 'ok', payload: { order_no: body.order_no } } }
     }
 
-    renderPanel()
-
-    await waitFor(() => {
-      expect(screen.getByText('CO-PAID')).toBeDefined()
+    let view: ReturnType<typeof renderPanel>
+    await act(async () => {
+      view = renderPanel()
     })
 
-    // paid(1)/refunding(5) 各有一个退款按钮；refunded(2) 行无
-    const refundButtons = screen.getAllByTitle('退款')
+    await waitFor(() => {
+      expect(view.container.textContent).toContain('CO-PAID')
+    })
+
+    // paid(1)/refunding(5) 各有一个退款按钮；refunded(2) 行无。
+    // DataTable 桌面表格与移动卡片双渲染，统计收窄到桌面表格内。
+    const refundButtons = Array.from(
+      view.baseElement.querySelectorAll('table button[title="退款"]')
+    )
     expect(refundButtons.length).toBe(2)
 
-    fireEvent.click(refundButtons[0] as HTMLElement)
+    await act(async () => {
+      fireEvent.click(refundButtons[0] as HTMLElement)
+    })
 
     // 退款原因必填（后端 refund_reason 缺失返回 400）
     await waitFor(() => {
-      expect(screen.getByText('确认退款')).toBeDefined()
+      expect(document.body.textContent).toContain('退款确认')
     })
-    const confirmBtn = screen.getByRole('button', { name: '确认退款' }) as HTMLButtonElement
+    const confirmBtn = findButton(view, '确认退款')
     expect(confirmBtn.disabled).toBe(true)
 
-    const reasonBox = screen.getByPlaceholderText('请输入退款原因') as HTMLTextAreaElement
-    fireEvent.change(reasonBox, { target: { value: '运营代客退款' } })
-    expect((screen.getByRole('button', { name: '确认退款' }) as HTMLButtonElement).disabled).toBe(
-      false
-    )
+    const reasonBox = view.baseElement.querySelector('textarea') as HTMLTextAreaElement
+    expect(reasonBox).toBeDefined()
+    await act(async () => {
+      fireEvent.input(reasonBox, { target: { value: '运营代客退款' } })
+    })
+    expect(findButton(view, '确认退款').disabled).toBe(false)
 
     const fetchesBefore = ordersFetches
-    fireEvent.click(screen.getByRole('button', { name: '确认退款' }))
+    await act(async () => {
+      fireEvent.click(findButton(view, '确认退款'))
+    })
 
     await waitFor(() => {
       expect(postCalls.length).toBe(1)
@@ -239,19 +260,7 @@ describe('ChannelOrdersPanel', () => {
     mockSidebarFetch(false)
     mutableClient.get = async (url: string) => {
       if (url === '/rbac/me') {
-        return {
-          data: {
-            code: 0,
-            msg: 'ok',
-            payload: {
-              role_id: 1,
-              role_ids: [1],
-              role_name: 'ops',
-              permissions: ['channels:read'],
-              menu_paths: [],
-            },
-          },
-        }
+        return rbacMeResponse(['channels:read'])
       }
       if (url === '/channel/8/orders') {
         return ordersResponse([makeOrder({ order_no: 'CO-PAID', status: 1 })])
@@ -259,57 +268,71 @@ describe('ChannelOrdersPanel', () => {
       throw new Error(`unexpected GET url: ${url}`)
     }
 
-    renderPanel()
+    let view: ReturnType<typeof renderPanel>
+    await act(async () => {
+      view = renderPanel()
+    })
 
     await waitFor(() => {
-      expect(screen.getByText('CO-PAID')).toBeDefined()
+      expect(view.container.textContent).toContain('CO-PAID')
     })
-    expect(screen.queryByTitle('退款')).toBeNull()
+    expect(view.queryByTitle('退款')).toBeNull()
   })
 
-  it('renders the backend error message when refund is rejected', async () => {
+  it('surfaces the backend rejection message via error toast (sonner spy)', async () => {
     mockSidebarFetch(true)
+    const errorToasts: string[] = []
+    const originalToastError = toast.error
+    toast.error = ((...args: unknown[]) => {
+      errorToasts.push(String(args[0]))
+    }) as typeof toast.error
+
     mutableClient.get = async (url: string) => {
       if (url === '/rbac/me') {
-        return {
-          data: {
-            code: 0,
-            msg: 'ok',
-            payload: {
-              role_id: 1,
-              role_ids: [1],
-              role_name: 'super_admin',
-              permissions: ['channels:read', 'channel_order_refund'],
-              menu_paths: [],
-            },
-          },
-        }
+        return rbacMeResponse(['channels:read', 'channel_order_refund'])
       }
       if (url === '/channel/8/orders') {
         return ordersResponse([makeOrder({ order_no: 'CO-BAD', status: 1 })])
       }
       throw new Error(`unexpected GET url: ${url}`)
     }
-    mutableClient.post = async () => ({
-      data: { code: 1, msg: '订单状态不允许退款', payload: null },
-    })
+    // 真实 client 响应拦截器把非零 code 转为 ApiError reject；此处 mock 同型
+    mutableClient.post = async () => {
+      throw Object.assign(new Error('请求失败'), { code: 1, msg: '订单状态不允许退款' })
+    }
 
-    renderPanel()
+    try {
+      let view: ReturnType<typeof renderPanel>
+      await act(async () => {
+        view = renderPanel()
+      })
 
-    await waitFor(() => {
-      expect(screen.getByText('CO-BAD')).toBeDefined()
-    })
-    fireEvent.click(screen.getByTitle('退款') as HTMLElement)
-    await waitFor(() => {
-      expect(screen.getByText('确认退款')).toBeDefined()
-    })
-    fireEvent.change(screen.getByPlaceholderText('请输入退款原因'), {
-      target: { value: '测试' },
-    })
-    fireEvent.click(screen.getByRole('button', { name: '确认退款' }))
+      await waitFor(() => {
+        expect(view.container.textContent).toContain('CO-BAD')
+      })
+      await act(async () => {
+        const refundButton = view.baseElement.querySelector(
+          'table button[title="退款"]'
+        ) as HTMLElement
+        fireEvent.click(refundButton)
+      })
+      await waitFor(() => {
+        expect(document.body.textContent).toContain('退款确认')
+      })
+      await act(async () => {
+        fireEvent.input(view.baseElement.querySelector('textarea') as HTMLTextAreaElement, {
+          target: { value: '测试' },
+        })
+      })
+      await act(async () => {
+        fireEvent.click(findButton(view, '确认退款'))
+      })
 
-    await waitFor(() => {
-      expect(screen.getByText(/订单状态不允许退款/)).toBeDefined()
-    })
+      await waitFor(() => {
+        expect(errorToasts.some((msg) => msg.includes('订单状态不允许退款'))).toBe(true)
+      })
+    } finally {
+      toast.error = originalToastError
+    }
   })
 })
