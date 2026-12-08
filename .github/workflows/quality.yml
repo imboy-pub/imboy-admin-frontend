@@ -79,7 +79,7 @@ jobs:
     name: Governance controls (NEW-06/07/08)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
       - name: Governance adapter regression tests
