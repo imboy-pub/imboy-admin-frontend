@@ -14,7 +14,6 @@ import yaml
 LEDGER = "docs/governance/baseline-change-records.yml"
 PROTECTED_BASELINES = {
     ".gitleaks.toml",
-    ".github/workflows/quality.yml",
     ".gitcode/workflows/quality.yml",
     "scripts/ci/check_file_size_gate.py",
 }
@@ -29,6 +28,68 @@ ASSERTION = re.compile(
     r"toHaveBeenCalledWith|toMatch|toBeTruthy|toBeFalsy)\s*\("
     r")"
 )
+
+
+REQUIRED_WORKFLOW_JOBS = {
+    ".github/workflows/quality.yml": {
+        "react-lint", "governance-adapter", "file-size-ratchet", "secrets-scan",
+    },
+    ".github/workflows/ci.yml": {
+        "lint-and-build", "docker-images", "dco-check",
+    },
+    ".github/workflows/security-scan.yml": {
+        "semgrep", "trivy", "security-scan",
+    },
+    ".github/workflows/admin-e2e.yml": {"e2e"},
+}
+
+
+def audit_required_workflows(root: Path) -> list[str]:
+    """Audit required Quality, Frontend CI, Security and E2E workflow jobs."""
+    errors: list[str] = []
+    for relative, required_jobs in REQUIRED_WORKFLOW_JOBS.items():
+        workflow_path = root / relative
+        if not workflow_path.is_file():
+            errors.append(f"BLOCKED: required workflow missing: {relative}")
+            continue
+        try:
+            workflow = yaml.safe_load(workflow_path.read_text(encoding="utf-8"))
+        except (OSError, yaml.YAMLError) as exc:
+            errors.append(f"BLOCKED: invalid workflow YAML {relative}: {exc}")
+            continue
+        jobs = workflow.get("jobs") if isinstance(workflow, dict) else None
+        if not isinstance(jobs, dict):
+            errors.append(f"BLOCKED: workflow has no jobs mapping: {relative}")
+            continue
+        for name in sorted(required_jobs):
+            job = jobs.get(name)
+            prefix = f"{relative}/{name}"
+            if not isinstance(job, dict):
+                errors.append(f"{prefix}: mandatory job missing")
+                continue
+            if job.get("continue-on-error") is True:
+                errors.append(f"{prefix}: job-level continue-on-error bypass")
+            if str(job.get("if", "")).strip().lower() in {"false", "\${{ false }}", "\${{ 0 }}"}:
+                errors.append(f"{prefix}: unconditional false job condition")
+            steps = job.get("steps")
+            if not isinstance(steps, list) or not steps:
+                errors.append(f"{prefix}: mandatory job steps missing")
+                continue
+            for index, step in enumerate(steps):
+                if not isinstance(step, dict):
+                    errors.append(f"{prefix}: malformed step at index {index}")
+                    continue
+                label = str(step.get("name") or step.get("id") or index)
+                if step.get("continue-on-error") is True:
+                    errors.append(f"{prefix}/{label}: step-level continue-on-error bypass")
+                if str(step.get("if", "")).strip().lower() in {"false", "\${{ false }}", "\${{ 0 }}"}:
+                    errors.append(f"{prefix}/{label}: unconditional false step condition")
+                command = step.get("run")
+                if isinstance(command, str) and re.search(
+                    r"\|\|\s*(?:true|echo\s+0|exit\s+0|:)(?:\s|$)", command
+                ):
+                    errors.append(f"{prefix}/{label}: shell success fallback may mask failure")
+    return errors
 
 
 def run_git(root: Path, *args: str) -> bytes:
@@ -194,6 +255,7 @@ def main() -> int:
     parser.add_argument("--repo-root", type=Path, default=Path("."))
     args = parser.parse_args()
     root = args.repo_root.resolve()
+    workflow_errors = audit_required_workflows(root)
     if os.getenv("GITHUB_EVENT_NAME", "") != "pull_request":
         print("Admin governance assurance gate: skipped (not a pull_request event).")
         return 0
@@ -213,7 +275,7 @@ def main() -> int:
             f"deleted_tests={sorted(p for status,p in changes if status == 'D' and is_test(p))}, "
             f"removed_assertions_or_skip_markers={assertions_removed}"
         )
-        errors = validate(root, changes, event, base, head, assertions_removed)
+        errors = workflow_errors + validate(root, changes, event, base, head, assertions_removed)
     except (OSError, subprocess.CalledProcessError, RuntimeError,
             UnicodeDecodeError, json.JSONDecodeError) as exc:
         errors = [f"BLOCKED: audit incomplete: {exc}"]
