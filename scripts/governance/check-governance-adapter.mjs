@@ -30,12 +30,42 @@ export function auditWorkflow(root) {
   const file = path.join(root, '.github/workflows/quality.yml');
   if (!fs.existsSync(file)) return ['BLOCKED: quality workflow missing'];
   const text = fs.readFileSync(file, 'utf8');
-  const required = [
-    'react-lint:', 'file-size-ratchet:', 'secrets-scan:',
-    'Module boundary gate (#177)', 'Module boundary gate negative tests (#177)',
-  ];
-  const errors = required.filter(x => !text.includes(x)).map(x => `required gate missing: ${x}`);
-  if (/^\s+continue-on-error:\s*true\s*$/m.test(text)) errors.push('continue-on-error true in quality workflow');
+  const required = ['react-lint', 'file-size-ratchet', 'secrets-scan', 'governance-adapter'];
+  const errors = [];
+  const jobBlock = (name) => {
+    const match = new RegExp('^  ' + name + ':\\s*$', 'm').exec(text);
+    if (!match) return null;
+    const rest = text.slice(match.index + match[0].length);
+    const next = /^  [A-Za-z0-9_-]+:\s*$/m.exec(rest);
+    return rest.slice(0, next ? next.index : rest.length);
+  };
+  for (const name of required) {
+    const block = jobBlock(name);
+    if (block === null) {
+      errors.push('required quality job missing: ' + name);
+      continue;
+    }
+    if (/^\s*continue-on-error:\s*true\s*$/m.test(block)) {
+      errors.push(name + ': continue-on-error bypass');
+    }
+    if (/^\s*if:\s*(?:false|\$\{\{\s*(?:false|0)\s*\}\})\s*$/m.test(block)) {
+      errors.push(name + ': unconditional false condition');
+    }
+    if (/\|\|\s*(?:true|echo\s+0|exit\s+0)\b/.test(block)) {
+      errors.push(name + ': shell success fallback may mask a mandatory gate');
+    }
+  }
+  const lint = jobBlock('react-lint') || '';
+  for (const step of ['Module boundary gate (#177)', 'Module boundary gate negative tests (#177)']) {
+    if (!lint.includes(step)) errors.push('required module-boundary step missing: ' + step);
+  }
+  const governance = jobBlock('governance-adapter') || '';
+  if (!governance.includes('node --test scripts/test/governance-adapter.test.mjs')) {
+    errors.push('governance-adapter regression tests are not invoked');
+  }
+  if (!governance.includes('check-governance-adapter.mjs')) {
+    errors.push('governance-adapter does not invoke its change auditor');
+  }
   return errors;
 }
 export function audit(root, base, head, eventPath) {
