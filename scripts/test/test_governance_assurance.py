@@ -122,6 +122,52 @@ class AdminGovernanceAssuranceTests(unittest.TestCase):
                 finally:
                     tmp.cleanup()
 
+    def test_multiline_jest_vitest_matcher_family_and_node_assert_methods_are_detected(self):
+        for assertion in (
+            "    expect(result)\n      .toMatchObject(expected);\n",
+            "    expect(result)\n      .toHaveProperty('id', expected);\n",
+            "    expect(result)\n      .toBeDefined();\n",
+            "    expect(result)\n      .toBeNull();\n",
+            "    expect(result)\n      .toBeGreaterThan(0);\n",
+            "    expect(result)\n      .toThrowError();\n",
+            "    assert.deepStrictEqual(actual, expected);\n",
+            "    assert.notStrictEqual(actual, expected);\n",
+            "    assert.doesNotThrow(() => run());\n",
+        ):
+            with self.subTest(assertion=assertion):
+                before = "it('case', () => {\n" + assertion + "});\n"
+                after = "it('case', () => {});\n"
+                tmp, root, base, head = self.git_fixture(before, after)
+                try:
+                    self.assertTrue(gate.removed_test_assurance(
+                        root, base, head, [("M", "src/features/foo.test.tsx")]
+                    ), assertion)
+                finally:
+                    tmp.cleanup()
+
+    def test_assertion_text_in_comments_and_strings_is_not_treated_as_code(self):
+        for line in (
+            "    // expect(result).toEqual(expected);\n",
+            "    const note = 'expect(result).toEqual(expected)';\n",
+            '    const note = "assert.deepStrictEqual(a, b)";\n',
+            "    /* expect(result).toEqual(expected); */\n",
+        ):
+            with self.subTest(line=line):
+                self.assertFalse(gate.contains_removed_assertion(line))
+
+    def test_assertion_removed_from_non_test_source_is_not_test_assurance_event(self):
+        tmp, root, base, head = self.git_fixture(
+            "export function check() { expect(value).toEqual(expected); }\n",
+            "export function check() {}\n",
+            filename="src/features/foo.ts",
+        )
+        try:
+            self.assertFalse(gate.removed_test_assurance(
+                root, base, head, [("M", "src/features/foo.ts")]
+            ))
+        finally:
+            tmp.cleanup()
+
     def test_test_file_patterns_cover_src_and_playwright(self):
         for path in (
             "src/pages/Foo.test.tsx", "src/pages/Foo.spec.ts",
