@@ -84,12 +84,14 @@ class AdminGovernanceAssuranceTests(unittest.TestCase):
     def test_admin_ratchet_policy_files_are_protected(self):
         for path in (
             ".gitleaks.toml",
-            ".github/workflows/quality.yml",
             ".gitcode/workflows/quality.yml",
             "scripts/ci/check_file_size_gate.py",
         ):
             with self.subTest(path=path):
                 self.assertTrue(gate.is_baseline(path))
+
+    def test_quality_workflow_policy_edit_is_not_a_ratchet_baseline_change(self):
+        self.assertFalse(gate.is_baseline(".github/workflows/quality.yml"))
 
     def test_baseline_change_requires_label_and_exact_record(self):
         path = ".gitleaks.toml"

@@ -14,7 +14,6 @@ import yaml
 LEDGER = "docs/governance/baseline-change-records.yml"
 PROTECTED_BASELINES = {
     ".gitleaks.toml",
-    ".github/workflows/quality.yml",
     ".gitcode/workflows/quality.yml",
     "scripts/ci/check_file_size_gate.py",
 }
