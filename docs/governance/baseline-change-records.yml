@@ -11,6 +11,6 @@ records:
     before_blob_shas:
       .gitcode/workflows/quality.yml: ece0d2f432679765dd88461009666a8f069ab581
     after_blob_shas:
-      .gitcode/workflows/quality.yml: f05810f2175c3492a63e8f4e07fecae32f106c38
+      .gitcode/workflows/quality.yml: a6db72e77b7fbabcaf187d8dbd5def3a689d1ab3
     generated_by: "manual GitCode GOV-V2 parity update; AtomGit runtime/event schema cross-checked against official documentation"
     summary: "Added a dedicated GitCode governance-assurance job, full-history checkout, pinned PyYAML, regression tests, and AtomGit event payload validation."
