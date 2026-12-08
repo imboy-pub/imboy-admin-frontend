@@ -1,0 +1,36 @@
+name: Admin Governance Assurance
+
+on:
+  pull_request:
+    branches: [main, dev]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: admin-governance-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  governance-assurance:
+    name: Governance assurance (test assertions / ratchet baselines)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Setup Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Install pinned governance parser
+        run: python3 -m pip install --disable-pip-version-check PyYAML==6.0.2
+      - name: Test governance failure semantics
+        run: python3 -m unittest discover -s scripts/test -p 'test_governance_assurance.py' -v
+      - name: Audit removed assertions and baseline approvals
+        env:
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          GITHUB_EVENT_PATH: ${{ github.event_path }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 scripts/ci/check_governance_assurance.py --repo-root .
