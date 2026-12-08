@@ -1,7 +1,9 @@
 """Regression tests for Admin test assurance and baseline approval controls."""
 import importlib.util
+import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 import yaml
@@ -147,6 +149,61 @@ class AdminGovernanceAssuranceTests(unittest.TestCase):
             ("", ""),
             gate.event_revisions({"ref": "refs/heads/main", "after": "b" * 40}),
         )
+
+    def test_admin_workflow_rejects_static_false_at_job_and_step(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            workflow = root / ".github/workflows/admin-e2e.yml"
+            workflow.parent.mkdir(parents=True)
+            for condition in ("${{ false }}", "${{ 0 }}", "${{false}}", False):
+                with self.subTest(condition=condition):
+                    job = {"if": condition, "steps": [{"if": condition, "run": "playwright test"}]}
+                    workflow.write_text(yaml.safe_dump({"jobs": {"e2e": job}}), encoding="utf-8")
+                    errors = gate.audit_required_workflows(root)
+                    self.assertIn(".github/workflows/admin-e2e.yml/e2e: unconditional false job condition", errors)
+                    self.assertIn(".github/workflows/admin-e2e.yml/e2e/0: unconditional false step condition", errors)
+
+    def test_gitcode_workflow_uses_trigger_filters_and_checker_step_context(self):
+        path = Path(".gitcode/workflows/quality.yml")
+        self.assertEqual([], gate.audit_gitcode_workflow(ROOT))
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / path).parent.mkdir(parents=True)
+            workflow = yaml.safe_load((ROOT / path).read_text(encoding="utf-8"))
+            triggers = workflow.get("on", workflow.get(True))
+            triggers["pull_request"]["types"].remove("update")
+            job = workflow["jobs"]["file-size-ratchet"]
+            step = next(s for s in job["steps"] if "check_file_size_gate.py" in s.get("run", ""))
+            job["if"] = "${{ false }}"
+            step["if"] = "${{ 0 }}"
+            del step["env"]["ATOMGIT_EVENT_PATH"]
+            (root / path).write_text(yaml.safe_dump(workflow), encoding="utf-8")
+            errors = gate.audit_gitcode_workflow(root)
+            for expected in ("trigger", "unconditional false job", "unconditional false step", "ATOMGIT_EVENT_PATH"):
+                self.assertTrue(any(expected in error for error in errors), (expected, errors))
+
+    def test_github_governance_runs_when_pr_approval_inputs_change(self):
+        workflow = yaml.safe_load((ROOT / ".github/workflows/governance-assurance.yml").read_text(encoding="utf-8"))
+        triggers = workflow.get("on", workflow.get(True))
+        self.assertTrue({"opened", "reopened", "synchronize", "edited", "labeled", "unlabeled"}
+                        .issubset(triggers["pull_request"]["types"]))
+
+    def test_atomgit_event_names_at_the_workflow_entry_points(self):
+        workflow = yaml.safe_load((ROOT / ".gitcode/workflows/quality.yml").read_text(encoding="utf-8"))
+        size_command = next(
+            step["run"] for step in workflow["jobs"]["file-size-ratchet"]["steps"]
+            if "check_file_size_gate.py" in step.get("run", "")
+        )
+        governance = [sys.executable, str(ROOT / "scripts/ci/check_governance_assurance.py")]
+        for event, expected_success in (("Manual", True), ("Push", True), ("MR", False), ("", False)):
+            with self.subTest(event=event):
+                env = {k: v for k, v in os.environ.items() if k not in {
+                    "GITHUB_EVENT_NAME", "GITHUB_EVENT_PATH", "BASE_SHA", "HEAD_SHA",
+                }}
+                env.update(ATOMGIT_EVENT_NAME=event, ATOMGIT_EVENT_PATH="")
+                for cmd in (governance, ["bash", "-c", size_command]):
+                    proc = subprocess.run(cmd, cwd=ROOT, env=env, capture_output=True, text=True)
+                    self.assertEqual(expected_success, proc.returncode == 0, proc.stdout + proc.stderr)
 
     def test_gitcode_workflow_requires_governance_job(self):
         with tempfile.TemporaryDirectory() as directory:

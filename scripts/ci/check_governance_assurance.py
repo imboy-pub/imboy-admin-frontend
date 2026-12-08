@@ -43,6 +43,18 @@ REQUIRED_WORKFLOW_JOBS = {
     ".github/workflows/admin-e2e.yml": {"e2e"},
 }
 
+GITCODE_PR_FILTERS = {"open", "reopen", "update", "labeled", "unlabeled"}
+GITCODE_GATE_SCRIPTS = {
+    "governance-assurance": "scripts/ci/check_governance_assurance.py",
+    "file-size-ratchet": "scripts/ci/check_file_size_gate.py",
+}
+
+
+def is_static_false(condition: object) -> bool:
+    return re.fullmatch(
+        r"false|0|\$\{\{\s*(?:false|0)\s*\}\}", str(condition).strip(), re.IGNORECASE
+    ) is not None
+
 
 def audit_required_workflows(root: Path) -> list[str]:
     """Audit required Quality, Frontend CI, Security and E2E workflow jobs."""
@@ -69,7 +81,7 @@ def audit_required_workflows(root: Path) -> list[str]:
                 continue
             if job.get("continue-on-error") is True:
                 errors.append(f"{prefix}: job-level continue-on-error bypass")
-            if str(job.get("if", "")).strip().lower() in {"false", "\${{ false }}", "\${{ 0 }}"}:
+            if is_static_false(job.get("if")):
                 errors.append(f"{prefix}: unconditional false job condition")
             steps = job.get("steps")
             if not isinstance(steps, list) or not steps:
@@ -82,7 +94,7 @@ def audit_required_workflows(root: Path) -> list[str]:
                 label = str(step.get("name") or step.get("id") or index)
                 if step.get("continue-on-error") is True:
                     errors.append(f"{prefix}/{label}: step-level continue-on-error bypass")
-                if str(step.get("if", "")).strip().lower() in {"false", "\${{ false }}", "\${{ 0 }}"}:
+                if is_static_false(step.get("if")):
                     errors.append(f"{prefix}/{label}: unconditional false step condition")
                 command = step.get("run")
                 if isinstance(command, str) and re.search(
@@ -155,6 +167,12 @@ def audit_gitcode_workflow(root: Path) -> list[str]:
         return ["BLOCKED: GitCode quality workflow has no jobs mapping"]
     required = {"lint-and-test", "file-size-ratchet", "governance-assurance"}
     errors: list[str] = []
+    # PyYAML also parses the unquoted YAML 1.1 key "on" as True.
+    triggers = workflow.get("on", workflow.get(True))
+    pr = triggers.get("pull_request") if isinstance(triggers, dict) else None
+    filters = pr.get("types") if isinstance(pr, dict) else None
+    if not isinstance(filters, list) or not all(item in filters for item in GITCODE_PR_FILTERS):
+        errors.append("GitCode pull_request trigger must cover open, reopen, update, labeled and unlabeled")
     for name in sorted(required):
         job = jobs.get(name)
         if not isinstance(job, dict):
@@ -162,33 +180,41 @@ def audit_gitcode_workflow(root: Path) -> list[str]:
             continue
         if job.get("continue-on-error") is True:
             errors.append(f"GitCode {name}: job-level continue-on-error bypass")
+        if is_static_false(job.get("if")):
+            errors.append(f"GitCode {name}: unconditional false job condition")
         steps = job.get("steps")
         if not isinstance(steps, list) or not steps:
             errors.append(f"GitCode {name}: mandatory steps missing")
             continue
-        commands = "\n".join(str(step.get("run", "")) for step in steps if isinstance(step, dict))
-        if name == "governance-assurance":
-            required_commands = (
-                "test_governance_assurance.py",
-                "check_governance_assurance.py",
-                "ATOMGIT_EVENT_PATH",
-            )
-        elif name == "file-size-ratchet":
-            required_commands = ("check_file_size_gate.py", "1200", "2000", "ATOMGIT_EVENT_PATH")
-        else:
-            required_commands = ()
-        for required_command in required_commands:
-            if required_command not in commands and required_command not in file.read_text(encoding="utf-8"):
-                errors.append(f"GitCode {name} is missing {required_command}")
+        script = GITCODE_GATE_SCRIPTS.get(name)
+        script_found = False
+        regression_tests_found = False
         for index, step in enumerate(steps):
             if not isinstance(step, dict):
                 errors.append(f"GitCode {name}: malformed step {index}")
                 continue
             if step.get("continue-on-error") is True:
                 errors.append(f"GitCode {name}: step {index} has continue-on-error bypass")
+            if is_static_false(step.get("if")):
+                errors.append(f"GitCode {name}: step {index} unconditional false step condition")
             run = step.get("run")
-            if isinstance(run, str) and re.search(r"\|\|\s*(?:true|echo\s+0|exit\s+0)\b", run):
+            if not isinstance(run, str):
+                continue
+            if re.search(r"\|\|\s*(?:true|echo\s+0|exit\s+0)\b", run):
                 errors.append(f"GitCode {name}: step {index} may mask failure")
+            if re.search(r"^\s*python3 -m unittest discover .*test_governance_assurance\.py", run, re.M):
+                regression_tests_found = True
+            if script and re.search(rf"^\s*python3\s+{re.escape(script)}(?:\s|$)", run, re.M):
+                script_found = True
+                env = step.get("env") or {}
+                for key, value in (("ATOMGIT_EVENT_NAME", "${{ atomgit.event_name }}"),
+                                   ("ATOMGIT_EVENT_PATH", "${{ atomgit.event_path }}")):
+                    if not isinstance(env, dict) or env.get(key) != value:
+                        errors.append(f"GitCode {name}: checker step must map {key} from AtomGit")
+        if script and not script_found:
+            errors.append(f"GitCode {name} must execute {script}")
+        if name == "governance-assurance" and not regression_tests_found:
+            errors.append("GitCode governance-assurance must run the governance regression tests")
     return errors
 
 
@@ -372,7 +398,7 @@ def main() -> int:
         "pull_request", "pull_request_target", "merge_request",
         "merge_request_target", "mr", "pull request",
     }
-    if not pr_event and event_name in {"push", "workflow_dispatch", "schedule", "scheduler", "push_hook"}:
+    if not pr_event and event_name in {"push", "manual", "workflow_dispatch", "schedule", "scheduler", "push_hook"}:
         if workflow_errors:
             for error in workflow_errors:
                 print(f"FAIL: {error}")
@@ -399,9 +425,9 @@ def main() -> int:
         payload_base, payload_head = event_revisions(payload)
         base = base or payload_base
         head = head or payload_head
-        if not base or not head:
-            raise RuntimeError("PR payload is missing immutable base/head commit SHAs")
         for revision in (base, head):
+            if not re.fullmatch(r"[0-9a-f]{40}", revision):
+                raise RuntimeError("PR payload requires immutable 40-hex base/head commit SHAs")
             run_git(root, "rev-parse", "--verify", f"{revision}^{{commit}}")
         changes = changed_paths(root, base, head)
         assertions_removed = removed_test_assurance(root, base, head, changes)
