@@ -157,6 +157,23 @@ class AdminGovernanceAssuranceTests(unittest.TestCase):
             errors = gate.audit_gitcode_workflow(root)
             self.assertTrue(any("governance-assurance" in item for item in errors), errors)
 
+    def test_gitcode_workflow_requires_changed_file_size_ratchet(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            workflow = root / ".gitcode/workflows/quality.yml"
+            workflow.parent.mkdir(parents=True)
+            workflow.write_text(
+                "jobs:\n"
+                "  lint-and-test:\n    steps:\n      - run: bun run test\n"
+                "  governance-assurance:\n    steps:\n"
+                "      - run: python3 test_governance_assurance.py\n"
+                "      - run: python3 check_governance_assurance.py\n"
+                "      - run: echo $ATOMGIT_EVENT_PATH\n",
+                encoding="utf-8",
+            )
+            errors = gate.audit_gitcode_workflow(root)
+            self.assertTrue(any("file-size-ratchet" in item for item in errors), errors)
+
     def test_vitest_and_playwright_assertion_removals_are_detected(self):
         for assertion in (
             "    expect(actual).toBe(expected);\n",
