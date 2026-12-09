@@ -1,7 +1,9 @@
 """Regression tests for Admin test assurance and baseline approval controls."""
 import importlib.util
+import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 import yaml
@@ -99,6 +101,135 @@ class AdminGovernanceAssuranceTests(unittest.TestCase):
             errors = gate.audit_required_workflows(root)
             self.assertTrue(any("shell success fallback" in item for item in errors), errors)
             self.assertTrue(any("job-level continue-on-error" in item for item in errors), errors)
+
+    def test_atomgit_pull_request_payload_normalizes_labels_body_and_shas(self):
+        payload = {
+            "event_type": "merge_request",
+            "git_commit_no": "b" * 40,
+            "git_target_branch_commit_no": "a" * 40,
+            "labels": [{"name": "test-assurance-approved"}],
+            "object_attributes": {
+                "iid": 27,
+                "description": "Test assurance rationale: reviewed replacement.",
+            },
+        }
+        event = gate.normalize_pr_event(payload)
+        self.assertEqual(
+            {"pull_request": {
+                "labels": [{"name": "test-assurance-approved"}],
+                "body": "Test assurance rationale: reviewed replacement.",
+            }},
+            event,
+        )
+        self.assertEqual(("a" * 40, "b" * 40), gate.event_revisions(payload))
+
+    def test_atomgit_pull_request_payload_missing_labels_fails_closed(self):
+        payload = {
+            "event_type": "merge_request",
+            "git_commit_no": "b" * 40,
+            "git_target_branch_commit_no": "a" * 40,
+            "object_attributes": {"iid": 27, "description": ""},
+        }
+        self.assertIsNone(gate.normalize_pr_event(payload))
+
+    def test_atomgit_context_pull_request_payload_is_supported(self):
+        payload = {"pull_request": {
+            "body": "Test assurance rationale: approved.",
+            "labels": [{"name": "test-assurance-approved"}],
+            "base": {"sha": "a" * 40},
+            "head": {"sha": "b" * 40},
+        }}
+        self.assertEqual(("a" * 40, "b" * 40), gate.event_revisions(payload))
+        self.assertIn("test-assurance-approved", {
+            x["name"] for x in gate.normalize_pr_event(payload)["pull_request"]["labels"]
+        })
+
+    def test_atomgit_non_pr_event_does_not_require_pr_approval_payload(self):
+        self.assertEqual(
+            ("", ""),
+            gate.event_revisions({"ref": "refs/heads/main", "after": "b" * 40}),
+        )
+
+    def test_admin_workflow_rejects_static_false_at_job_and_step(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            workflow = root / ".github/workflows/admin-e2e.yml"
+            workflow.parent.mkdir(parents=True)
+            for condition in ("${{ false }}", "${{ 0 }}", "${{false}}", False):
+                with self.subTest(condition=condition):
+                    job = {"if": condition, "steps": [{"if": condition, "run": "playwright test"}]}
+                    workflow.write_text(yaml.safe_dump({"jobs": {"e2e": job}}), encoding="utf-8")
+                    errors = gate.audit_required_workflows(root)
+                    self.assertIn(".github/workflows/admin-e2e.yml/e2e: unconditional false job condition", errors)
+                    self.assertIn(".github/workflows/admin-e2e.yml/e2e/0: unconditional false step condition", errors)
+
+    def test_gitcode_workflow_uses_trigger_filters_and_checker_step_context(self):
+        path = Path(".gitcode/workflows/quality.yml")
+        self.assertEqual([], gate.audit_gitcode_workflow(ROOT))
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / path).parent.mkdir(parents=True)
+            workflow = yaml.safe_load((ROOT / path).read_text(encoding="utf-8"))
+            triggers = workflow.get("on", workflow.get(True))
+            triggers["pull_request"]["types"].remove("update")
+            job = workflow["jobs"]["file-size-ratchet"]
+            step = next(s for s in job["steps"] if "check_file_size_gate.py" in s.get("run", ""))
+            job["if"] = "${{ false }}"
+            step["if"] = "${{ 0 }}"
+            del step["env"]["ATOMGIT_EVENT_PATH"]
+            (root / path).write_text(yaml.safe_dump(workflow), encoding="utf-8")
+            errors = gate.audit_gitcode_workflow(root)
+            for expected in ("trigger", "unconditional false job", "unconditional false step", "ATOMGIT_EVENT_PATH"):
+                self.assertTrue(any(expected in error for error in errors), (expected, errors))
+
+    def test_github_governance_runs_when_pr_approval_inputs_change(self):
+        workflow = yaml.safe_load((ROOT / ".github/workflows/governance-assurance.yml").read_text(encoding="utf-8"))
+        triggers = workflow.get("on", workflow.get(True))
+        self.assertTrue({"opened", "reopened", "synchronize", "edited", "labeled", "unlabeled"}
+                        .issubset(triggers["pull_request"]["types"]))
+
+    def test_atomgit_event_names_at_the_workflow_entry_points(self):
+        workflow = yaml.safe_load((ROOT / ".gitcode/workflows/quality.yml").read_text(encoding="utf-8"))
+        size_command = next(
+            step["run"] for step in workflow["jobs"]["file-size-ratchet"]["steps"]
+            if "check_file_size_gate.py" in step.get("run", "")
+        )
+        governance = [sys.executable, str(ROOT / "scripts/ci/check_governance_assurance.py")]
+        for event, expected_success in (("Manual", True), ("Push", True), ("MR", False), ("", False)):
+            with self.subTest(event=event):
+                env = {k: v for k, v in os.environ.items() if k not in {
+                    "GITHUB_EVENT_NAME", "GITHUB_EVENT_PATH", "BASE_SHA", "HEAD_SHA",
+                }}
+                env.update(ATOMGIT_EVENT_NAME=event, ATOMGIT_EVENT_PATH="")
+                for cmd in (governance, ["bash", "-c", size_command]):
+                    proc = subprocess.run(cmd, cwd=ROOT, env=env, capture_output=True, text=True)
+                    self.assertEqual(expected_success, proc.returncode == 0, proc.stdout + proc.stderr)
+
+    def test_gitcode_workflow_requires_governance_job(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            workflow = root / ".gitcode/workflows/quality.yml"
+            workflow.parent.mkdir(parents=True)
+            workflow.write_text("jobs:\n  lint-and-test:\n    steps:\n      - run: bun test\n", encoding="utf-8")
+            errors = gate.audit_gitcode_workflow(root)
+            self.assertTrue(any("governance-assurance" in item for item in errors), errors)
+
+    def test_gitcode_workflow_requires_changed_file_size_ratchet(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            workflow = root / ".gitcode/workflows/quality.yml"
+            workflow.parent.mkdir(parents=True)
+            workflow.write_text(
+                "jobs:\n"
+                "  lint-and-test:\n    steps:\n      - run: bun run test\n"
+                "  governance-assurance:\n    steps:\n"
+                "      - run: python3 test_governance_assurance.py\n"
+                "      - run: python3 check_governance_assurance.py\n"
+                "      - run: echo $ATOMGIT_EVENT_PATH\n",
+                encoding="utf-8",
+            )
+            errors = gate.audit_gitcode_workflow(root)
+            self.assertTrue(any("file-size-ratchet" in item for item in errors), errors)
 
     def test_vitest_and_playwright_assertion_removals_are_detected(self):
         for assertion in (
