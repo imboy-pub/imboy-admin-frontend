@@ -216,7 +216,7 @@ export function ChannelOrdersPanel({ channelId }: ChannelOrdersPanelProps) {
             /* 文本域逐键更新走 onInput（与 onChange 同为 React 官方受控输入 API，
                本仓 bun+jsdom+React19 测试环境 onChange 不派发、onInput 正常，
                证据见 /tmp/retro-l5-test-green-try2.log 与 L5-STATE.md） */
-            onInput={(e) => setRefundReason(e.target.value)}
+            onInput={(e) => setRefundReason(e.currentTarget.value)}
             placeholder="请输入退款原因"
             rows={3}
           />
