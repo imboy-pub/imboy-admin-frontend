@@ -1,0 +1,222 @@
+{
+  "version": 1,
+  "description": "ADM-08 关键业务流清单（critical business-flow inventory）。规则原文：imboy 仓 docs/design/engineering-rules-v2/PRD.md §7 ADM-08。status 语义：ci-pr=PR 纯 mock 门（admin-e2e.yml）；ci-nightly=真实后端混合池（admin-nightly-hybrid.yml，schedule 触发不挡 PR）；blocked=专属栈/固定数据环境缺失，必须写明 blocked_reason，不得静默计 PASS。校验器：tests/e2e/scripts/check_scenario_manifest.mjs --inventory。",
+  "scenarios": [
+    {
+      "id": "adm_auth_login_logout_session",
+      "title": "管理员登录/仪表盘加载/登出会话终结",
+      "owner": "imboy-admin-frontend maintainers",
+      "risk": "P0",
+      "setup": "admin-nightly-hybrid 自举真实后端（PG18+beam，IMBOYENV=test 验证码直通），种子超管 nightly-admin；PR 门无后端时本场景不执行",
+      "oracle": "登录后可见仪表盘并发出真实 /api/adm/* 请求；登出后受保护路由拒绝并回到登录页；后端可查 adm_user 会话/登录审计",
+      "entrypoint": { "spec": "tests/e2e/login-and-dashboard.spec.ts", "config": "playwright.config.ts" },
+      "status": "ci-nightly"
+    },
+    {
+      "id": "adm_auth_login_negative_matrix",
+      "title": "登录负面矩阵（错误口令/验证码/锁定路径）",
+      "owner": "imboy-admin-frontend maintainers",
+      "risk": "P0",
+      "setup": "同 ci-nightly 自举后端；构造错误口令与错误验证码输入",
+      "oracle": "失败路径不得进入受保护页面，错误提示用户可见；后端登录失败审计可查",
+      "entrypoint": { "spec": "tests/e2e/login-comprehensive.spec.ts", "config": "playwright.config.ts" },
+      "status": "ci-nightly"
+    },
+    {
+      "id": "adm_rbac_menu_permission_gate",
+      "title": "RBAC 菜单/按钮权限门（超管 vs 受限角色）",
+      "owner": "imboy-admin-frontend maintainers",
+      "risk": "P0",
+      "setup": "自举后端 + /rbac/me 真实返回；准备受限角色账号",
+      "oracle": "受限角色看不到越权菜单，直接路由导航被拒绝；服务端授权为准（前端隐藏不视为通过）",
+      "entrypoint": { "spec": "tests/e2e/admin-rbac.spec.ts", "config": "playwright.config.ts" },
+      "status": "ci-nightly"
+    },
+    {
+      "id": "adm_rbac_readonly_deny",
+      "title": "只读角色对敏感操作的拒绝路径",
+      "owner": "imboy-admin-frontend maintainers",
+      "risk": "P0",
+      "setup": "自举后端；只读角色账号（eadm 只读矩阵）",
+      "oracle": "只读角色写操作被拒（UI 禁用 + 服务端 4xx），无部分生效状态",
+      "entrypoint": { "spec": "tests/e2e/eadm-readonly-access.spec.ts", "config": "playwright.config.ts" },
+      "status": "ci-nightly"
+    },
+    {
+      "id": "adm_org_governance_lifecycle",
+      "title": "企业/组织治理生命周期（创建→成员→部门树）",
+      "owner": "imboy-admin-frontend maintainers",
+      "risk": "P0",
+      "setup": "自举后端；企业主账号",
+      "oracle": "组织创建/部门调整后页面树与后端 eb 组织表一致；成员变动审计可查",
+      "entrypoint": { "spec": "tests/e2e/admin-organization-governance.spec.ts", "config": "playwright.config.ts" },
+      "status": "ci-nightly"
+    },
+    {
+      "id": "adm_org_create_departments",
+      "title": "企业创建与部门管理基础流",
+      "owner": "imboy-admin-frontend maintainers",
+      "risk": "P0",
+      "setup": "自举后端；超管账号",
+      "oracle": "新建企业/部门在列表与详情均用户可见，后端记录存在",
+      "entrypoint": { "spec": "tests/e2e/eadm-org-create.spec.ts", "config": "playwright.config.ts" },
+      "status": "ci-nightly"
+    },
+    {
+      "id": "adm_user_admin_lifecycle",
+      "title": "用户管理生命周期（查询/封禁/解封）",
+      "owner": "imboy-admin-frontend maintainers",
+      "risk": "P0",
+      "setup": "自举后端 + 种子用户",
+      "oracle": "封禁后用户状态后端可见（status=0）且 UI 徽标一致；解封恢复",
+      "entrypoint": { "spec": "tests/e2e/user-management.spec.ts", "config": "playwright.config.ts" },
+      "status": "ci-nightly"
+    },
+    {
+      "id": "adm_role_permission_lifecycle",
+      "title": "角色权限生命周期（j02 矩阵：授予→生效→回收）",
+      "owner": "imboy-admin-frontend maintainers",
+      "risk": "P0",
+      "setup": "自举后端；j02 角色矩阵种子（专用 j02-real 栈另有 playwright.j02-real.config.ts，本清单口径为 nightly 混合池执行）",
+      "oracle": "权限授予后受控菜单即时生效，回收后拒绝；后端 rbac 记录同步",
+      "entrypoint": { "spec": "tests/e2e/j02-role-permission-lifecycle.spec.ts", "config": "playwright.config.ts" },
+      "status": "ci-nightly"
+    },
+    {
+      "id": "adm_channel_message_governance",
+      "title": "频道消息治理（置顶/撤删消息）",
+      "owner": "imboy-admin-frontend maintainers",
+      "risk": "P0",
+      "setup": "自举后端 + 种子频道与消息",
+      "oracle": "治理动作后消息列表用户可见变化，后端消息状态同步；审计留痕",
+      "entrypoint": { "spec": "tests/e2e/channel-messages.spec.ts", "config": "playwright.config.ts" },
+      "status": "ci-nightly"
+    },
+    {
+      "id": "adm_customer_service_seat_ops",
+      "title": "客服坐席操作流（接入/回复/转接基础链）",
+      "owner": "imboy-admin-frontend maintainers",
+      "risk": "P0",
+      "setup": "自举后端 + 客服种子会话",
+      "oracle": "坐席回复后访客侧消息状态更新；后端 cs 会话/消息表一致",
+      "entrypoint": { "spec": "tests/e2e/customer-service.spec.ts", "config": "playwright.config.ts" },
+      "status": "ci-nightly"
+    },
+    {
+      "id": "adm_report_message_lifecycle",
+      "title": "消息举报处置生命周期（受理→处置→回写）",
+      "owner": "imboy-admin-frontend maintainers",
+      "risk": "P0",
+      "setup": "自举后端 + 种子举报工单",
+      "oracle": "处置结果用户可见（状态徽标），后端 report_ticket 状态同步",
+      "entrypoint": { "spec": "tests/e2e/report-message.spec.ts", "config": "playwright.config.ts" },
+      "status": "ci-nightly"
+    },
+    {
+      "id": "adm_destructive_writeops_guard",
+      "title": "破坏性写操作防护（写路径确认/权限/审计矩阵）",
+      "owner": "imboy-admin-frontend maintainers",
+      "risk": "P0",
+      "setup": "自举后端；覆盖删改/封禁类写操作入口",
+      "oracle": "破坏性操作必须经确认弹窗；未授权角色被服务端拒绝；操作后端审计可查",
+      "entrypoint": { "spec": "tests/e2e/auto_test_writeops.spec.ts", "config": "playwright.config.ts" },
+      "status": "ci-nightly"
+    },
+    {
+      "id": "adm_tsid_safe_roundtrip_contract",
+      "title": "TSID 大整数无损回传契约（ADM-06 交叉证据）",
+      "owner": "imboy-admin-frontend maintainers",
+      "risk": "P0",
+      "setup": "自举后端；>2^53 的 TSID 数据",
+      "oracle": "列表→详情→操作全程 ID 无精度丢失（wire 为 JSON integer，前端 safeParseBigIntJson 语义）",
+      "entrypoint": { "spec": "tests/e2e/tsid-contract.spec.ts", "config": "playwright.config.ts" },
+      "status": "ci-nightly"
+    },
+    {
+      "id": "adm_report_center_resolve_fixture",
+      "title": "举报中心单条处置（固定 TSID 数据）",
+      "owner": "imboy-admin-frontend maintainers",
+      "risk": "P1",
+      "setup": "需要 IMBOY_TEST_SCENARIO_MANIFEST 提供场景 adm_e2e_02_report_center_resolve 的 group/channel/user reportId（环境相关，不入仓）",
+      "oracle": "处置后举报状态用户可见更新；后端 report_ticket 状态断言",
+      "entrypoint": { "spec": "tests/e2e/report-center.spec.ts", "config": "playwright.config.ts" },
+      "status": "blocked",
+      "blocked_reason": "缺少固定 TSID 清单：CI（含 admin-nightly-hybrid）未注入 IMBOY_TEST_SCENARIO_MANIFEST，场景分支 test.skip 静默跳过；需在 nightly bootstrap 注入清单或改为运行时自播种后方可计入 PASS"
+    },
+    {
+      "id": "adm_report_center_batch_fixture",
+      "title": "举报中心批量处置（固定 TSID 数据）",
+      "owner": "imboy-admin-frontend maintainers",
+      "risk": "P1",
+      "setup": "需要 IMBOY_TEST_SCENARIO_MANIFEST 提供场景 adm_e2e_03_report_center_batch 的 group/channel/user reportIds",
+      "oracle": "批量处置后逐条状态一致，无部分失败静默；后端逐条断言",
+      "entrypoint": { "spec": "tests/e2e/report-center.spec.ts", "config": "playwright.config.ts" },
+      "status": "blocked",
+      "blocked_reason": "缺少固定 TSID 清单：CI 未注入 IMBOY_TEST_SCENARIO_MANIFEST，场景分支 test.skip 静默跳过；同 adm_report_center_resolve_fixture 的补救路径"
+    },
+    {
+      "id": "adm_integration_stack_smoke",
+      "title": "企业集成专属栈冒烟（凭据/webhook 绑定链）",
+      "owner": "imboy-admin-frontend maintainers",
+      "risk": "P0",
+      "setup": "需要 INT01/INT02 企业集成专属栈与真实凭据（playwright.integration.config.ts）",
+      "oracle": "凭据/webhook 配置保存后绑定链用户可见生效，后端集成表状态断言",
+      "entrypoint": { "spec": "tests/e2e/enterprise-integration/ad08-real-stack-smoke.spec.ts", "config": "playwright.integration.config.ts" },
+      "status": "blocked",
+      "blocked_reason": "企业集成专属栈未在 CI 提供（INT03/B1 后端真源未落 main，见 ci.yml cross-repo 注释）；本机亦无该栈，无法真实执行"
+    },
+    {
+      "id": "adm_integration_binding_governance",
+      "title": "集成绑定治理（e2e11 实体绑定链）",
+      "owner": "imboy-admin-frontend maintainers",
+      "risk": "P0",
+      "setup": "同 INT 专属栈环境",
+      "oracle": "绑定/解绑后实体关系与后端一致，越权绑定被拒",
+      "entrypoint": { "spec": "tests/e2e/enterprise-integration/e2e11-binding-governance.spec.ts", "config": "playwright.integration.config.ts" },
+      "status": "blocked",
+      "blocked_reason": "同 adm_integration_stack_smoke：INT 专属栈环境 CI 未提供"
+    },
+    {
+      "id": "adm_cs_real_chain_authz",
+      "title": "客服真栈主链（坐席/访客真实通道）",
+      "owner": "imboy-admin-frontend maintainers",
+      "risk": "P0",
+      "setup": "需要 customer-service-real 专属栈（playwright.customer-service-real.config.ts，真实 WS 通道与坐席账号）",
+      "oracle": "端到端消息送达与坐席操作用户可见；后端会话状态断言",
+      "entrypoint": { "spec": "tests/e2e/customer-service-real/a01-real-chain.spec.ts", "config": "playwright.customer-service-real.config.ts" },
+      "status": "blocked",
+      "blocked_reason": "客服真栈环境 CI 未提供（需真实 WS 通道与坐席凭据的专用环境）；PR 门仅跑纯 mock，不得以 mock 结果冒充本场景 PASS"
+    },
+    {
+      "id": "adm_cs_authz_negative",
+      "title": "客服越权负面矩阵（跨会话/跨企业访问拒绝）",
+      "owner": "imboy-admin-frontend maintainers",
+      "risk": "P0",
+      "setup": "同客服真栈环境",
+      "oracle": "越权访问被服务端拒绝且用户可见错误；审计可查",
+      "entrypoint": { "spec": "tests/e2e/customer-service-real/a02-authorization-negative.spec.ts", "config": "playwright.customer-service-real.config.ts" },
+      "status": "blocked",
+      "blocked_reason": "同客服真栈环境缺失（见 adm_cs_real_chain_authz）"
+    },
+    {
+      "id": "adm_setup_mock_smoke",
+      "title": "初始化引导纯 mock 冒烟（PR 门）",
+      "owner": "imboy-admin-frontend maintainers",
+      "risk": "P1",
+      "setup": "无需后端（mock API 响应）",
+      "oracle": "引导流程可走通且页面渲染断言通过（仅覆盖所选 mock 套件，不代表后端链路）",
+      "entrypoint": { "spec": "tests/e2e/setup-flow.spec.ts", "config": "playwright.config.ts" },
+      "status": "ci-pr"
+    },
+    {
+      "id": "adm_cs_home_mock_smoke",
+      "title": "客服工作台首页纯 mock 冒烟（PR 门）",
+      "owner": "imboy-admin-frontend maintainers",
+      "risk": "P1",
+      "setup": "无需后端（mock API 响应）",
+      "oracle": "首页关键区块渲染断言通过（仅 mock 覆盖）",
+      "entrypoint": { "spec": "tests/e2e/customer-service-home.mock.spec.ts", "config": "playwright.config.ts" },
+      "status": "ci-pr"
+    }
+  ]
+}
