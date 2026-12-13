@@ -17,20 +17,26 @@ import {
   buildBootstrapBody,
   buildConfirmBody,
   buildCreateSessionBody,
+  buildDiscoverPath,
   buildMessagesPath,
   buildPresignBody,
   buildRatingBody,
   buildScopeQuery,
   buildSendMessageBody,
   buildSsePath,
+  buildWalMessagesPath,
   isValidExpectedVersion,
   isValidRatingScore,
   isValidSha256Hex,
   toBootstrapResult,
   toBrand,
+  toHistoryDiscover,
   toMessageList,
+  toWalHistoryPage,
   toWidgetMessage,
   toSessionList,
+  reclaimedThroughSeq,
+  WAL_HISTORY_PAGE_LIMIT,
 } from './contract'
 
 it('preserves backend epoch seconds in both history and nested send results', () => {
@@ -201,5 +207,83 @@ describe('评分与哈希形状门', () => {
     expect(isValidSha256Hex('A'.repeat(64))).toBe(false)
     expect(isValidSha256Hex('a'.repeat(63))).toBe(false)
     expect(isValidSha256Hex(`${'g'.repeat(63)}a`)).toBe(false)
+  })
+})
+
+/** PG30 门禁②：WAL 历史读面（discover / after_seq 分页 / 已回收窗口）。 */
+describe('PG30 门禁②：WAL 历史读面投影与路径', () => {
+  const SCOPE = { installationId: '72057594037928001' }
+  const ROW = { id: '72057594037927940', sender_type: 'business_identity', body: 'hi', partition_seq: 3 }
+  const GOOD = { messages: [ROW], head: 9, through_seq: 5, next_after_seq: 3, has_more: true }
+
+  it('toHistoryDiscover：模式与游标键成对才放行', () => {
+    expect(toHistoryDiscover({ history_mode: 'wal', cursor: 'after_seq' })).toEqual({ historyMode: 'wal', cursor: 'after_seq' })
+    expect(toHistoryDiscover({ history_mode: 'canonical', cursor: 'after_id' })).toEqual({ historyMode: 'canonical', cursor: 'after_id' })
+    for (const bad of [null, [], {}, { history_mode: 'wal' }, { history_mode: 'wal', cursor: 'after_id' },
+      { history_mode: 'canonical', cursor: 'after_seq' }, { history_mode: 'pg', cursor: 'after_id' }]) {
+      expect(toHistoryDiscover(bad)).toBeNull()
+    }
+  })
+
+  it('toWalHistoryPage：合法页投影（partition_seq → partitionSeq；tombstones 可选；recover 页无 head）', () => {
+    expect(toWalHistoryPage(GOOD)).toEqual({
+      messages: [expect.objectContaining({ id: ROW.id, partitionSeq: 3 })],
+      tombstones: [], nextAfterSeq: 3, throughSeq: 5, head: 9, hasMore: true,
+    })
+    const tombstone = { id: '72057594037927941', partition_seq: 2, status: 'hidden' }
+    expect(toWalHistoryPage({ messages: [], tombstones: [tombstone], through_seq: 2, next_after_seq: 2, has_more: false })).toEqual({
+      messages: [], tombstones: [{ id: tombstone.id, partitionSeq: 2, status: 'hidden' }],
+      nextAfterSeq: 2, throughSeq: 2, head: null, hasMore: false,
+    })
+    // 数字串序号（出站整数被编为字符串的形态）同样接受。
+    expect(toWalHistoryPage({ ...GOOD, next_after_seq: '3', through_seq: '5', head: '9' })?.nextAfterSeq).toBe(3)
+  })
+
+  it('toWalHistoryPage fail-closed：不变量破坏 / 行形状非法 / 非整数序号一律整页拒收', () => {
+    const bad: unknown[] = [
+      null, [], 'x',
+      { ...GOOD, has_more: false },
+      { ...GOOD, has_more: 'true' },
+      { ...GOOD, next_after_seq: 6 },
+      { ...GOOD, through_seq: 10 },
+      { ...GOOD, next_after_seq: -1 },
+      { ...GOOD, next_after_seq: 1.5 },
+      { ...GOOD, next_after_seq: null },
+      { ...GOOD, head: 'x' },
+      { ...GOOD, messages: [{ id: '', sender_type: 'business_identity' }] },
+      { ...GOOD, messages: [{ id: '1' }] },
+      { ...GOOD, messages: {} },
+      { ...GOOD, tombstones: {} },
+      { ...GOOD, tombstones: [{ partition_seq: 2 }] },
+      { ...GOOD, tombstones: [{ id: '1', partition_seq: -2, status: 'hidden' }] },
+    ]
+    for (const raw of bad) expect(toWalHistoryPage(raw)).toBeNull()
+  })
+
+  it('reclaimedThroughSeq：只认 payload.reclaimed_through_seq 非负整数', () => {
+    expect(reclaimedThroughSeq({ reclaimed_through_seq: '900' })).toBe(900)
+    expect(reclaimedThroughSeq({ reclaimed_through_seq: 7 })).toBe(7)
+    expect(reclaimedThroughSeq({})).toBeNull()
+    expect(reclaimedThroughSeq(null)).toBeNull()
+    expect(reclaimedThroughSeq({ reclaimed_through_seq: '-1' })).toBeNull()
+  })
+
+  it('路径：discover 只带 installation_id + history_mode；WAL 页带 after_seq/limit（recover 加 history_mode + through_seq）', () => {
+    const discover = new URL(buildDiscoverPath('72', SCOPE), 'http://localhost')
+    expect(discover.pathname).toBe('/api/v1/cs/widget/sessions/72/messages')
+    expect([...discover.searchParams.entries()].sort()).toEqual([
+      ['history_mode', 'discover'], ['installation_id', '72057594037928001'],
+    ])
+    const wal = new URL(buildWalMessagesPath('72', SCOPE, { afterSeq: 3 }), 'http://localhost').searchParams
+    expect(wal.get('installation_id')).toBe('72057594037928001')
+    expect(wal.get('after_seq')).toBe('3')
+    expect(wal.get('limit')).toBe(String(WAL_HISTORY_PAGE_LIMIT))
+    expect(wal.has('history_mode')).toBe(false)
+    expect(wal.has('through_seq')).toBe(false)
+    expect(wal.has('after_id')).toBe(false)
+    const recover = new URL(buildWalMessagesPath('72', SCOPE, { afterSeq: 3, throughSeq: 9, recover: true, limit: 8 }), 'http://localhost').searchParams
+    expect(recover.get('history_mode')).toBe('recover')
+    expect(recover.get('through_seq')).toBe('9')
+    expect(recover.get('limit')).toBe('8')
   })
 })

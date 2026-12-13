@@ -20,34 +20,59 @@ import {
   buildBootstrapBody,
   buildConfirmBody,
   buildCreateSessionBody,
+  buildDiscoverPath,
   buildMessagesPath,
   buildPresignBody,
   buildRatingBody,
   buildScopeQuery,
+  buildWalMessagesPath,
   isValidExpectedVersion,
   isValidRatingScore,
   toBootstrapResult,
   toCreatedSession,
+  toHistoryDiscover,
   toMessageList,
   toAssetConfirmResult,
   toSessionList,
+  toWalHistoryPage,
   toWidgetMessage,
   WIDGET_API_BASE,
+  WAL_HISTORY_PAGE_LIMIT,
   type BootstrapResult,
   type AssetConfirmResult,
+  type HistoryDiscover,
   type RequestScope,
+  type WalHistoryPage,
+  type WalPageRequest,
   type WidgetMessage,
   type WidgetSession,
 } from './contract'
 
 type FetchLike = (_input: string, _init?: RequestInit) => Promise<Response>
 
+/** 后端错误信封可机读字段：`msg` = 错误标签（如 cs_history_recovery_required），
+ * `payload` = 附加数据（如 reclaimed_through_seq）；非 JSON 错误体两者皆 null。 */
+export type WidgetApiErrorDetail = { code: string | null; payload: unknown }
+
 export class WidgetApiError extends Error {
   readonly status: number
-  constructor(message: string, status: number) {
+  readonly code: string | null
+  readonly payload: unknown
+  constructor(message: string, status: number, detail: WidgetApiErrorDetail = { code: null, payload: null }) {
     super(message)
     this.name = 'WidgetApiError'
     this.status = status
+    this.code = detail.code
+    this.payload = detail.payload
+  }
+}
+
+async function readErrorDetail(response: Response): Promise<WidgetApiErrorDetail> {
+  try {
+    const body = (await response.json()) as { msg?: unknown; payload?: unknown }
+    return { code: typeof body?.msg === 'string' ? body.msg : null, payload: body?.payload ?? null }
+  } catch {
+    return { code: null, payload: null }
   }
 }
 
@@ -101,7 +126,11 @@ export class WidgetApiClient {
       credentials: 'omit',
     })
     if (!response.ok) {
-      throw new WidgetApiError(`Widget API ${method} ${path} 失败（HTTP ${response.status}）`, response.status)
+      throw new WidgetApiError(
+        `Widget API ${method} ${path} 失败（HTTP ${response.status}）`,
+        response.status,
+        await readErrorDetail(response)
+      )
     }
     const envelope = (await response.json()) as { code?: number; payload?: unknown }
     if (typeof envelope.code !== 'number' || envelope.code !== 0 || envelope.payload === undefined) {
@@ -161,6 +190,31 @@ export class WidgetApiClient {
   async listMessages(sessionId: string, scope: RequestScope, afterId?: string | null): Promise<WidgetMessage[]> {
     const payload = await this.requestJson(buildMessagesPath(sessionId, scope, afterId ?? null), null)
     return toMessageList(payload)
+  }
+
+  /** PG30 门禁②：GET …/messages?history_mode=discover（历史路由协商：
+   * wal → 游标 = after_seq；canonical → 游标 = after_id）。 */
+  async discoverHistory(sessionId: string, scope: RequestScope): Promise<HistoryDiscover> {
+    const payload = await this.requestJson(buildDiscoverPath(sessionId, scope), null)
+    const discover = toHistoryDiscover(payload)
+    if (discover === null) throw new WidgetApiError('历史路由发现响应形状非法', 502)
+    return discover
+  }
+
+  /** PG30 门禁②：GET …/messages?after_seq=…（WAL 分区序号分页；recover =
+   * 已回收窗口改读 PG 权威投影）。页形状非法整页拒收（502）。 */
+  async listMessagesBySeq(
+    sessionId: string,
+    scope: RequestScope,
+    page: WalPageRequest
+  ): Promise<WalHistoryPage> {
+    const payload = await this.requestJson(
+      buildWalMessagesPath(sessionId, scope, { ...page, limit: page.limit ?? WAL_HISTORY_PAGE_LIMIT }),
+      null
+    )
+    const parsed = toWalHistoryPage(payload)
+    if (parsed === null) throw new WidgetApiError('WAL 历史页响应形状非法', 502)
+    return parsed
   }
 
   async confirmMessageReads(sessionId: EntityId, scope: RequestScope, messageIds: EntityId[], signal?: AbortSignal): Promise<void> {

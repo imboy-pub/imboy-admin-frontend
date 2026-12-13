@@ -21,8 +21,11 @@ import { initialChatState, reduceChat } from './chatMachine'
 import {
   buildSsePath,
   isValidExpectedVersion,
+  reclaimedThroughSeq,
   type BootstrapResult,
   type RequestScope,
+  type WalHistoryPage,
+  type WidgetHistoryMode,
   type WidgetMessage,
 } from './contract'
 import { WidgetEventStream, type SseEvent, type StreamStatus } from './eventStream'
@@ -60,6 +63,17 @@ export type ControllerIo = {
 
 export type StreamHandle = { start: () => void; stop: () => void }
 
+/** PG30 门禁②：单次同步最多续传的 WAL 页数（64 条/页）；用尽即排下一轮。 */
+const WAL_SYNC_PAGE_BUDGET = 32
+/** WAL 路由轮询间隔——该路由下 SSE 不派发 message 帧（后端流轮询只认 after_id）。 */
+const WAL_POLL_MS_DEFAULT = 4000
+/** 历史读失败退避：1s 起翻倍，封顶 30s。 */
+const HISTORY_RETRY_BASE_MS = 1000
+const HISTORY_RETRY_MAX_MS = 30_000
+
+/** 后端错误标签：游标键与当前历史路由不符（wal↔canonical 切换后首发）。 */
+const INVALID_CURSOR_TAG = 'invalid_param.after_seq'
+
 type ControllerDeps = {
   api: WidgetApiClient
   storage: StorageLike | null
@@ -77,6 +91,8 @@ type ControllerDeps = {
   /** 退出清理时释放对象 URL（与 createObjectUrl 配对；测试注入）。 */
   revokeObjectUrl?: (_url: string) => void
   readForeground?: () => boolean
+  /** PG30 门禁②：WAL 路由历史轮询间隔（缺省 4s；0 = 关闭，测试注入）。 */
+  historyPollMs?: number
   /** 测试注入；缺省用 WidgetEventStream。 */
   streamFactory?: (_opts: {
     path: string
@@ -102,7 +118,19 @@ export function createWidgetController(deps: ControllerDeps) {
   let stream: StreamHandle | null = null
   let panelOpen = true
   let unread = 0
+  /** canonical 历史游标（消息 id 十进制字符串；resync 后从 0 全量）。 */
   let lastCursor = '0'
+  /** PG30 门禁②：历史路由（null = 未协商，下次同步先 discover）；walCursor =
+   * 已成功读回并派发的 Journal 分区序号（只有读成功才推进）。 */
+  let historyMode: WidgetHistoryMode | null = null
+  let walCursor = 0
+  let historySyncRun: Promise<void> | null = null
+  let historySyncKey = ''
+  let historyDirty = false
+  let historyTimer: ReturnType<typeof setTimeout> | null = null
+  let historyFailures = 0
+  /** SSE 曾断开（reconnecting/offline）：恢复 online 时须主动补读。 */
+  let streamDropped = false
   let subjectId = ''
   const deduper = new SseEventIdDeduper()
   const attachmentFiles = new Map<string, Blob>()
@@ -144,6 +172,21 @@ export function createWidgetController(deps: ControllerDeps) {
     dispatch({ type: 'connection', state: connection })
     if (connection === 'online') postToHost({ source: 'imboy-cs-widget', type: 'status', state: 'online' })
     if (connection === 'offline') postToHost({ source: 'imboy-cs-widget', type: 'status', state: 'offline' })
+    // PG30 门禁②：断线期间的事件帧无人补发——连接恢复为 online 时主动从已确认
+    // 游标续传，并重新协商路由（停库期间会话可能改归 Journal 管辖或归还 PG）。
+    if (connection === 'online') {
+      const recovering = streamDropped
+      streamDropped = false
+      if (recovering) {
+        historyMode = null
+        const generation = lifecycle
+        void syncHistory()
+          .then(() => { if (generation === lifecycle) deps.io.refreshReadObservation?.() })
+          .catch(() => undefined)
+      }
+    } else if (connection === 'reconnecting' || connection === 'offline') {
+      streamDropped = true
+    }
   }
 
   function onRevoke(): void {
@@ -151,6 +194,7 @@ export function createWidgetController(deps: ControllerDeps) {
     lifecycle += 1
     stream?.stop()
     stream = null
+    clearHistoryTimer()
     scope = null
     readRevoked = true
     visitorReads.reset()
@@ -214,6 +258,8 @@ export function createWidgetController(deps: ControllerDeps) {
     subjectId = recovered ?? deps.newId()
     stream?.stop()
     lastCursor = '0'
+    resetHistorySync()
+    streamDropped = false
     deduper.reset()
     // G3 修复：'retry' 会把消息列表整体重置（initialChatState），旧缩略图/
     // 预览 blob: URL 失去宿主——teardown 前逐个 revoke（回收时机前移，
@@ -271,7 +317,13 @@ export function createWidgetController(deps: ControllerDeps) {
       visitorReads.reset()
       readRevoked = false
       dispatch({ type: 'session_created', session })
-      await refreshHistory()
+      try {
+        await syncHistory()
+      } catch {
+        // 凭证失效已在同步内处理（onRevoke）；其余为瞬态失败——不阻断进入聊天，
+        // 游标不动、已排退避重读（PG30 门禁②：停库/抖动不致错误页）。
+        if (generation !== lifecycle) return
+      }
       if (generation === lifecycle) { restoreAttachmentTasks(session.id); startStream(session.id) }
     } catch (error) {
       if (generation !== lifecycle) return
@@ -315,39 +367,213 @@ export function createWidgetController(deps: ControllerDeps) {
     }
   }
 
-  /** 历史 after_id 权威刷新（cursor = 消息 id 十进制字符串；resync 后从 0 全量）。 */
-  async function refreshHistory(): Promise<void> {
-    if (state.session === null || scope === null) return
-    const generation = lifecycle
-    const sessionId = state.session.id
-    try {
-      const page = await deps.api.listMessages(sessionId, scope, lastCursor === '0' ? null : lastCursor)
-      if (generation !== lifecycle || state.session?.id !== sessionId) return
-      let agentDelta = 0
-      for (const row of page) {
-        const before = state.messages.length
-        dispatch({ type: 'messages_loaded', messages: [toChatMessage(row)] })
-        if (state.messages.length > before && row.senderType === 'business_identity') agentDelta += 1
-        if (row.id > lastCursor && isCursorAhead(row.id, lastCursor)) lastCursor = row.id
-      }
-      if (agentDelta > 0 && !panelOpen) {
-        unread += agentDelta
-        reportUnread()
-      }
-      // CS-WGT-01：历史图片附件缩略（60s 授权直连拉取 → 内存 blob: URL）。
-      await hydrateImageThumbnails()
-    } catch (error) {
-      if (generation !== lifecycle) return
-      if (isRevoke(error)) onRevoke()
-      throw error
-    }
-  }
-
   function isCursorAhead(candidate: string, cursor: string): boolean {
     try {
       return BigInt(candidate) > BigInt(cursor)
     } catch {
       return false
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // PG30 门禁②：历史同步（路由协商 + WAL 分区序号续传 + 失败不推进游标）
+  // -------------------------------------------------------------------------
+
+  function clearHistoryTimer(): void {
+    if (historyTimer !== null) {
+      clearTimeout(historyTimer)
+      historyTimer = null
+    }
+  }
+
+  /** 新会话 / 全量重读：归零两个游标、清协商结果与在途重试。 */
+  function resetHistorySync(): void {
+    clearHistoryTimer()
+    historyFailures = 0
+    walCursor = 0
+    historyDirty = false
+    historyMode = null
+  }
+
+  function historyCurrent(sessionId: string, generation: number): boolean {
+    return generation === lifecycle && state.session?.id === sessionId && scope !== null
+  }
+
+  function isInvalidCursor(error: unknown): boolean {
+    return error instanceof WidgetApiError && error.status === 400 && error.code === INVALID_CURSOR_TAG
+  }
+
+  /** 派发一页权威行并按 id 推进 canonical 游标——任何路由共用，只在读成功后调用。 */
+  function applyHistoryPage(rows: WidgetMessage[]): void {
+    let agentDelta = 0
+    for (const row of rows) {
+      const before = state.messages.length
+      dispatch({ type: 'messages_loaded', messages: [toChatMessage(row)] })
+      if (state.messages.length > before && row.senderType === 'business_identity') agentDelta += 1
+      if (isCursorAhead(row.id, lastCursor)) lastCursor = row.id
+    }
+    if (agentDelta > 0 && !panelOpen) {
+      unread += agentDelta
+      reportUnread()
+    }
+  }
+
+  /** 排一次延后同步（退避重试 / WAL 轮询）；会话失效即丢弃。 */
+  function scheduleHistory(waitMs: number): void {
+    clearHistoryTimer()
+    if (state.phase !== 'chat' || state.session === null || readRevoked) return
+    const generation = lifecycle
+    const sessionId = state.session.id
+    historyTimer = setTimeout(() => {
+      historyTimer = null
+      if (historyCurrent(sessionId, generation)) void syncHistory().catch(() => undefined)
+    }, waitMs)
+  }
+
+  /** SSE 触发的同步：非吊销失败已在同步内排好退避重读，这里吞掉拒绝
+   * （事件流回调不 await，拒绝冒泡会成为未处理的 Promise 拒绝）。 */
+  async function syncHistoryQuietly(): Promise<void> {
+    try {
+      await syncHistory()
+    } catch {
+      /* 游标不动，已排退避重读 */
+    }
+  }
+
+  /** 历史同步入口：同会话并发合并；同步期间又有新提示 → 结束后补读一轮。
+   * 其它会话/生命周期的在途同步不并入（其结果按 generation 丢弃）。 */
+  function syncHistory(): Promise<void> {
+    if (state.session === null || scope === null) return Promise.resolve()
+    const generation = lifecycle
+    const sessionId = state.session.id
+    const key = `${generation}:${sessionId}`
+    if (historySyncRun !== null && historySyncKey === key) {
+      historyDirty = true
+      return historySyncRun
+    }
+    const run = syncHistoryNow(sessionId, generation)
+    historySyncRun = run
+    historySyncKey = key
+    historyDirty = false
+    return run.finally(() => {
+      if (historySyncRun !== run) return
+      historySyncRun = null
+      if (historyDirty) {
+        historyDirty = false
+        void syncHistory().catch(() => undefined)
+      }
+    })
+  }
+
+  async function syncHistoryNow(sessionId: string, generation: number): Promise<void> {
+    try {
+      // 路由在读写之间切换（停库期间会话被 Journal 认领 / 恢复后归还 PG）时，
+      // 首发会以 invalid_param.after_seq 被拒：清协商结果、游标不动，立即重协商重读一轮。
+      let routeMismatch: unknown = null
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        if (historyMode === null) await negotiateHistoryMode(sessionId, generation)
+        if (!historyCurrent(sessionId, generation)) return
+        try {
+          if (historyMode === 'wal') await replayWalHistory(sessionId, generation)
+          else await refreshCanonicalHistory(sessionId, generation)
+          routeMismatch = null
+          break
+        } catch (error) {
+          if (generation !== lifecycle) return
+          if (!isInvalidCursor(error)) throw error
+          historyMode = null
+          routeMismatch = error
+        }
+      }
+      // 重协商后仍被拒：按失败处理（退避重试），不得当作成功吞掉。
+      if (routeMismatch !== null) throw routeMismatch
+      historyFailures = 0
+    } catch (error) {
+      if (generation !== lifecycle) return
+      if (isRevoke(error)) onRevoke()
+      else {
+        scheduleHistory(Math.min(HISTORY_RETRY_BASE_MS * 2 ** Math.min(historyFailures, 10), HISTORY_RETRY_MAX_MS))
+      }
+      historyFailures += 1
+      throw error
+    }
+    if (!historyCurrent(sessionId, generation)) return
+    // 读成功即取消此前排下的失败重试；WAL 路由改排周期轮询。
+    clearHistoryTimer()
+    // CS-WGT-01：历史图片附件缩略（60s 授权直连拉取 → 内存 blob: URL）。不并入
+    // 同步关键路径——图片下载慢不得拖延后续消息读。
+    void hydrateImageThumbnails().catch(() => undefined)
+    const pollMs = deps.historyPollMs ?? WAL_POLL_MS_DEFAULT
+    if (historyMode === 'wal' && pollMs > 0) scheduleHistory(pollMs)
+  }
+
+  /** 路由协商（history_mode=discover）。协商不可用（旧后端 400 族 / 网关 5xx /
+   * 响应形状非法）时按 canonical 继续读——协商失败不得挡住历史；4xx 固定为
+   * canonical 不再协商，其余保持未协商、下次同步重试。 */
+  async function negotiateHistoryMode(sessionId: string, generation: number): Promise<void> {
+    if (scope === null) return
+    try {
+      const discover = await deps.api.discoverHistory(sessionId, scope)
+      if (historyCurrent(sessionId, generation)) historyMode = discover.historyMode
+      return
+    } catch (error) {
+      if (generation !== lifecycle) return
+      if (isRevoke(error)) throw error
+      if (error instanceof WidgetApiError && error.status >= 400 && error.status < 500) historyMode = 'canonical'
+    }
+  }
+
+  /** canonical 路由：after_id 权威刷新（cursor = 消息 id 十进制字符串；resync 后从 0 全量）。 */
+  async function refreshCanonicalHistory(sessionId: string, generation: number): Promise<void> {
+    if (scope === null) return
+    const page = await deps.api.listMessages(sessionId, scope, lastCursor === '0' ? null : lastCursor)
+    if (!historyCurrent(sessionId, generation)) return
+    applyHistoryPage(page)
+  }
+
+  /** WAL 路由：从 walCursor 起逐页续传到最新——**页成功派发后**才推进游标。
+   * 已回收窗口（409 cs_history_recovery_required）改读 PG 权威投影补齐后再续。 */
+  async function replayWalHistory(sessionId: string, generation: number): Promise<void> {
+    for (let pages = 0; pages < WAL_SYNC_PAGE_BUDGET && scope !== null; pages += 1) {
+      const after = walCursor
+      let page: WalHistoryPage
+      try {
+        page = await deps.api.listMessagesBySeq(sessionId, scope, { afterSeq: after })
+      } catch (error) {
+        if (generation !== lifecycle) return
+        if (isRevoke(error)) throw error
+        const reclaimed =
+          error instanceof WidgetApiError && error.status === 409 && error.code === 'cs_history_recovery_required'
+            ? reclaimedThroughSeq(error.payload)
+            : null
+        // 其余（PG 未落库 incomplete / gap_unverified / 503 / 页形状非法）：原样上抛，
+        // 游标不动，退避后重读。
+        if (reclaimed === null || reclaimed <= after) throw error
+        await recoverReclaimedWindow(sessionId, generation, reclaimed)
+        continue
+      }
+      if (!historyCurrent(sessionId, generation)) return
+      applyHistoryPage(page.messages)
+      walCursor = page.nextAfterSeq
+      // has_more 为假即追平；序号未前进（空页）同样结束本轮，交回轮询，绝不空转。
+      if (!page.hasMore || page.nextAfterSeq <= after) return
+    }
+  }
+
+  /** 已回收窗口 [walCursor, reclaimed)：WAL 已截断，改读 PG 权威投影
+   * （history_mode=recover）。窗口未落库或无法验证时上抛——游标不动。 */
+  async function recoverReclaimedWindow(sessionId: string, generation: number, reclaimed: number): Promise<void> {
+    while (walCursor < reclaimed && scope !== null) {
+      const after = walCursor
+      const page = await deps.api.listMessagesBySeq(sessionId, scope, {
+        afterSeq: after,
+        throughSeq: reclaimed,
+        recover: true,
+      })
+      if (!historyCurrent(sessionId, generation)) return
+      if (page.nextAfterSeq <= after) throw new WidgetApiError('WAL 历史补读游标未前进', 502)
+      applyHistoryPage(page.messages)
+      walCursor = page.nextAfterSeq
     }
   }
 
@@ -360,6 +586,7 @@ export function createWidgetController(deps: ControllerDeps) {
     if (scope === null) return
     const generation = lifecycle
     const current = () => generation === lifecycle && state.session?.id === sessionId
+    streamDropped = false
     const handle =
       deps.streamFactory?.({
         path: buildSsePath(sessionId, scope),
@@ -391,13 +618,15 @@ export function createWidgetController(deps: ControllerDeps) {
         // 游标清空 + 全量权威刷新（事件 payload 不是业务真源）。
         deduper.reset()
         lastCursor = '0'
+        // 全量重读同样归零 WAL 游标并重新协商路由。
+        resetHistorySync()
         await refreshSessionStatus()
         if (generation !== lifecycle) return
-        await refreshHistory()
+        await syncHistoryQuietly()
         return
       }
       if (envelope.type === 'message.appended') {
-        await refreshHistory()
+        await syncHistoryQuietly()
         return
       }
       if (envelope.type === 'session.changed') {
@@ -410,19 +639,14 @@ export function createWidgetController(deps: ControllerDeps) {
       dispatch({ type: 'session_status', status: classified.status, agentsOnline: classified.agentsOnline })
       return
     }
-    // widget-message 帧：帧内容不进业务真源，权威刷新 + 游标推进。
+    // widget-message 帧：帧内容不进业务真源，只触发权威刷新。
     // 顺序不可换：先按推进前的游标做增量读，读回后再推进游标——同一 poll
     // 批次的多帧在同一同步循环派发，若先推进游标，第一条帧的读窗口会从自身
     // 之后开始，中间消息（含本帧）永远不被读回（A03 实证丢帧）。
-    try {
-      await refreshHistory()
-    } catch {
-      /* 刷新失败由重连/后续事件收敛 */
-    }
-    if (generation !== lifecycle) return
-    if (classified.messageId !== null && isCursorAhead(classified.messageId, lastCursor)) {
-      lastCursor = classified.messageId
-    }
+    // PG30 门禁②修复：游标只随**读回的行**推进，绝不推进到帧的消息 id——读失败
+    // （停库/5xx）或单页截断时若按帧推进，本帧及其之前的未读消息会永久落在读
+    // 窗口之外。读失败时游标不动，由退避重试/重连续传收敛。
+    await syncHistoryQuietly()
   }
 
   /** 会话状态权威刷新（session.changed / resync 用；payload 不直接入状态）。
@@ -798,6 +1022,7 @@ export function createWidgetController(deps: ControllerDeps) {
     readRevoked = true
     visitorReads.reset()
     deps.io.stopReadObservation?.()
+    clearHistoryTimer()
     if (deps.storage !== null && visitScope !== null) clearVisitSubject(deps.storage, visitScope)
     attachmentFiles.clear()
     revokeTrackedObjectUrls()
@@ -819,6 +1044,7 @@ export function createWidgetController(deps: ControllerDeps) {
 
   function stopStream(): void {
     stream?.stop()
+    clearHistoryTimer()
   }
 
   return {

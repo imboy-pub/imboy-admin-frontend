@@ -91,6 +91,8 @@ export type WidgetMessage = {
   body: string | null
   createdAt: string | null
   assets: WidgetAsset[]
+  /** PG30 门禁②：Journal 分区序号（仅 WAL 历史/recover 页携带；canonical 行缺键 = null）。 */
+  partitionSeq?: number | null
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -208,6 +210,7 @@ export function toWidgetMessage(raw: unknown): WidgetMessage | null {
     body: optStr(row.body),
     createdAt: customerServiceTimestamp(row.created_at),
     assets: toWidgetAssets(row.assets),
+    partitionSeq: optInt(row.partition_seq),
   }
 }
 
@@ -215,6 +218,119 @@ export function toWidgetMessage(raw: unknown): WidgetMessage | null {
 export function toMessageList(raw: unknown): WidgetMessage[] {
   const list = Array.isArray(raw) ? raw : isRecord(raw) && Array.isArray(raw.messages) ? raw.messages : []
   return list.map(toWidgetMessage).filter((m): m is WidgetMessage => m !== null)
+}
+
+// ---------------------------------------------------------------------------
+// PG30 门禁②：WAL 历史读面（后端 cs_widget_session_app:widget_history_after 的
+// Journal 分支）——停库期间归 Journal 管辖的会话，历史按分区序号分页续传。
+// ---------------------------------------------------------------------------
+
+/** 历史路由协商（history_mode=discover）：wal = 会话归 Journal 管辖，游标 =
+ * 分区序号 after_seq；canonical = PostgreSQL 权威，游标 = 消息 id after_id。 */
+export type WidgetHistoryMode = 'wal' | 'canonical'
+
+export type HistoryDiscover = {
+  historyMode: WidgetHistoryMode
+  cursor: 'after_seq' | 'after_id'
+}
+
+/** WAL 历史页（WAL 分支与 history_mode=recover 同形；recover 页不携带 head）。
+ * tombstones = recover 页墓碑行：该序号的消息已隐藏/过期——客户端尚未展示过，不得渲染。 */
+export type WalHistoryPage = {
+  messages: WidgetMessage[]
+  tombstones: Array<{ id: string; partitionSeq: number; status: string }>
+  nextAfterSeq: number
+  throughSeq: number
+  head: number | null
+  hasMore: boolean
+}
+
+/** 后端 WAL 分页上限（cs_actions：limit 1..64）。 */
+export const WAL_HISTORY_PAGE_LIMIT = 64
+
+export type WalPageRequest = {
+  afterSeq: number
+  throughSeq?: number | null
+  limit?: number
+  /** 已回收窗口：改读 PG 权威投影（history_mode=recover，须同时给 through_seq）。 */
+  recover?: boolean
+}
+
+/** 非负安全整数（JSON number；出站若被编为数字串同样接受）。 */
+function nonNegInt(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) return value
+  if (typeof value === 'string' && /^\d{1,16}$/.test(value)) {
+    const parsed = Number(value)
+    if (Number.isSafeInteger(parsed)) return parsed
+  }
+  return null
+}
+
+/** discover 响应投影：模式与游标键必须成对（wal↔after_seq / canonical↔after_id）。 */
+export function toHistoryDiscover(raw: unknown): HistoryDiscover | null {
+  if (!isRecord(raw)) return null
+  if (raw.history_mode === 'wal' && raw.cursor === 'after_seq') return { historyMode: 'wal', cursor: 'after_seq' }
+  if (raw.history_mode === 'canonical' && raw.cursor === 'after_id') {
+    return { historyMode: 'canonical', cursor: 'after_id' }
+  }
+  return null
+}
+
+/**
+ * WAL 历史页投影（fail-closed）：序号须为非负安全整数且
+ * `next_after_seq ≤ through_seq (≤ head)`、`has_more === next_after_seq < through_seq`；
+ * 任一行形状非法即**整页拒收**（调用方不推进游标，等待重读）。
+ */
+export function toWalHistoryPage(raw: unknown): WalHistoryPage | null {
+  if (!isRecord(raw) || !Array.isArray(raw.messages)) return null
+  const nextAfterSeq = nonNegInt(raw.next_after_seq)
+  const throughSeq = nonNegInt(raw.through_seq)
+  if (nextAfterSeq === null || throughSeq === null || nextAfterSeq > throughSeq) return null
+  // head 仅 WAL 分支携带（recover 页缺键）；携带时 through_seq 不得超过 head。
+  const head = raw.head === undefined || raw.head === null ? null : nonNegInt(raw.head)
+  if (head === null && raw.head !== undefined && raw.head !== null) return null
+  if (head !== null && throughSeq > head) return null
+  if (raw.has_more !== nextAfterSeq < throughSeq) return null
+  const messages: WidgetMessage[] = []
+  for (const row of raw.messages) {
+    const message = toWidgetMessage(row)
+    if (message === null) return null
+    messages.push(message)
+  }
+  const tombstones: WalHistoryPage['tombstones'] = []
+  if (raw.tombstones !== undefined) {
+    if (!Array.isArray(raw.tombstones)) return null
+    for (const row of raw.tombstones) {
+      const id = isRecord(row) ? str(row.id) : ''
+      const partitionSeq = isRecord(row) ? nonNegInt(row.partition_seq) : null
+      if (id.length === 0 || partitionSeq === null) return null
+      tombstones.push({ id, partitionSeq, status: str((row as Record<string, unknown>).status) })
+    }
+  }
+  return { messages, tombstones, nextAfterSeq, throughSeq, head, hasMore: raw.has_more === true }
+}
+
+/** 409 `cs_history_recovery_required` 的 `payload.reclaimed_through_seq`（缺键/非法 = null）。 */
+export function reclaimedThroughSeq(payload: unknown): number | null {
+  return isRecord(payload) ? nonNegInt(payload.reclaimed_through_seq) : null
+}
+
+/** discover 只带 installation_id + history_mode（带任何游标键即 400）。 */
+export function buildDiscoverPath(sessionId: string, scope: RequestScope): string {
+  const params = new URLSearchParams()
+  params.set('installation_id', scope.installationId)
+  params.set('history_mode', 'discover')
+  return `${WIDGET_API_BASE}/sessions/${encodeURIComponent(sessionId)}/messages?${params.toString()}`
+}
+
+export function buildWalMessagesPath(sessionId: string, scope: RequestScope, page: WalPageRequest): string {
+  const params = new URLSearchParams()
+  params.set('installation_id', scope.installationId)
+  if (page.recover === true) params.set('history_mode', 'recover')
+  params.set('after_seq', String(page.afterSeq))
+  if (typeof page.throughSeq === 'number') params.set('through_seq', String(page.throughSeq))
+  params.set('limit', String(page.limit ?? WAL_HISTORY_PAGE_LIMIT))
+  return `${WIDGET_API_BASE}/sessions/${encodeURIComponent(sessionId)}/messages?${params.toString()}`
 }
 
 /** 评分合同：rating 仅 1..5 的安全整数；expected_version 为正整数（CAS）。 */

@@ -36,6 +36,22 @@ const SCOPE_KEY = subjectStorageKey({ widgetId: WIDGET_ID })
 /** V3 下载直连（B01 §3）：测试用 S3 presigned GET 目标（无 token 形状子串）。 */
 const S3_DOWNLOAD_URL = 'https://s3.example.com/imboy/wgt/obj-x?X-Amz-Signature=sig-x'
 
+/** PG30 门禁②：WAL 历史页桩（不变量 has_more === next < through）。 */
+function walPage(rows: unknown[], nextAfterSeq: number, throughSeq: number, head: number): Record<string, unknown> {
+  return { messages: rows, next_after_seq: nextAfterSeq, through_seq: throughSeq, head, has_more: nextAfterSeq < throughSeq }
+}
+
+/** PG30 门禁②：后端错误信封桩（HTTP 非 2xx + {code,msg,payload}）。 */
+type FakeError = { status: number; msg: string; payload?: unknown }
+const walError = (status: number, msg: string, payload: unknown = {}): FakeError => ({ status, msg, payload })
+function isFakeError(value: unknown): value is FakeError {
+  return typeof value === 'object' && value !== null && 'status' in value && 'msg' in value
+}
+const walRow = (id: string, seq: number, body: string): Record<string, unknown> => ({
+  id, sender_type: 'business_identity', sender_contact_id: null, sender_business_identity_id: '72057594037928003',
+  client_msg_id: null, body, created_at: 1789600000, assets: [], partition_seq: seq,
+})
+
 /** CS-WGT-01：历史消息行（含 CSX-01 冻结契约 assets 投影）。 */
 const HISTORY_WITH_ASSETS = [
   {
@@ -69,6 +85,14 @@ function makeEnv(
     messagesStatus?: number
     sessionsStatus?: string
     history?: unknown[]
+    /** PG30 门禁②：history_mode=discover 的协商结果（缺省 canonical）。 */
+    historyMode?: 'wal' | 'canonical'
+    /** PG30 门禁②：after_seq 分页读的应答（页对象 = 200；FakeError = 错误信封）。 */
+    walHistory?: (_params: URLSearchParams) => unknown
+    /** PG30 门禁②：canonical 历史函数形（按 after_id 应答；返回 FakeError = 错误信封）。 */
+    historyFn?: (_afterId: string | null) => unknown[] | FakeError
+    /** PG30 门禁②：按请求注入错误信封（非 null 即 HTTP 错误）。 */
+    routeError?: (_request: Recorded) => FakeError | null
     assetContentStatus?: number
     assetContentBody?: string
     responsePayload?: (_request: Recorded) => unknown
@@ -85,6 +109,7 @@ function makeEnv(
     let payload: unknown = {}
     let ok = true
     let status = 200
+    let errorEnvelope: unknown = null
     if (method === 'POST' && url.includes('/bootstrap')) {
       payload = {
         installation_id: '72057594037928001',
@@ -129,12 +154,36 @@ function makeEnv(
         ok = false
         status = 401
       } else {
-        payload = opts.history ?? []
+        const params = new URL(url, 'http://localhost').searchParams
+        if (params.get('history_mode') === 'discover') {
+          const mode = opts.historyMode ?? 'canonical'
+          payload = { history_mode: mode, cursor: mode === 'wal' ? 'after_seq' : 'after_id' }
+        } else if (params.has('after_seq')) {
+          const reply = opts.walHistory?.(params) ?? walPage([], 0, 0, 0)
+          if (isFakeError(reply)) {
+            ok = false
+            status = reply.status
+            errorEnvelope = { code: reply.status, msg: reply.msg, payload: reply.payload ?? {} }
+          } else payload = reply
+        } else if (opts.historyFn !== undefined) {
+          const canonical = opts.historyFn(params.get('after_id'))
+          if (isFakeError(canonical)) {
+            ok = false
+            status = canonical.status
+            errorEnvelope = { code: canonical.status, msg: canonical.msg, payload: canonical.payload ?? {} }
+          } else payload = canonical
+        } else payload = opts.history ?? []
       }
+    }
+    const routed = opts.routeError?.(request) ?? null
+    if (routed !== null) {
+      ok = false
+      status = routed.status
+      errorEnvelope = { code: routed.status, msg: routed.msg, payload: routed.payload ?? {} }
     }
     const override = opts.responsePayload?.(request)
     if (override !== undefined) payload = override
-    const respond = { ok, status, json: async () => ({ code: 0, msg: 'success', payload }) }
+    const respond = { ok, status, json: async () => errorEnvelope ?? { code: 0, msg: 'success', payload } }
     return respond as unknown as Response
   }) as typeof fetch
   return { requests, fetchImpl }
@@ -148,6 +197,12 @@ function makeHarness(
     consentVersion?: string
     messagesStatus?: number
     history?: unknown[]
+    historyMode?: 'wal' | 'canonical'
+    walHistory?: (_params: URLSearchParams) => unknown
+    historyFn?: (_afterId: string | null) => unknown[] | FakeError
+    routeError?: (_request: Recorded) => FakeError | null
+    /** PG30 门禁②：WAL 轮询间隔；缺省 0 = 关闭（既有用例不受后台轮询影响）。 */
+    historyPollMs?: number
     assetContentStatus?: number
     assetContentBody?: string
     responsePayload?: (_request: Recorded) => unknown
@@ -162,8 +217,12 @@ function makeHarness(
   const objectUrls: string[] = []
   const revokedUrls: string[] = []
   const streams: Array<{ path: string; token: () => string; onEvent: (_e: SseEvent) => void; onStatus: (_s: string) => void; onRevoke: () => void }> = []
+  /** 可见的坐席消息 id（readVisibility 替身）；refreshReadObservation 按它重新观察。 */
+  const visible: string[] = []
   const io: ControllerIo = {
     render: (state) => rendered.push(state.phase),
+    stopReadObservation: () => { visible.length = 0 },
+    refreshReadObservation: () => { if (visible.length > 0) controller.observeVisibleAgentMessages([...visible]) },
     downloadFile: (blob, fileName) => void downloads.push({ blob, fileName }),
     postToHost: (message) => void posted.push(message),
   }
@@ -184,6 +243,7 @@ function makeHarness(
     })(),
     fetchImpl: env.fetchImpl,
     readForeground: opts.readForeground,
+    historyPollMs: opts.historyPollMs ?? 0,
     createObjectUrl: () => {
       const url = `blob:stub-${(urlSeq += 1)}`
       objectUrls.push(url)
@@ -225,7 +285,7 @@ function makeHarness(
       ...overrides,
     }),
   })
-  return { controller, api, env, storage, posted, rendered, streams, downloads, objectUrls, revokedUrls, settle, hostContext, envelopeFrame }
+  return { controller, api, env, storage, posted, rendered, streams, downloads, objectUrls, revokedUrls, settle, hostContext, envelopeFrame, visible }
 }
 
 async function reachConsent(harness: Harness): Promise<void> {
@@ -529,6 +589,382 @@ describe('历史附件投影与授权内容（CS-WGT-01）', () => {
     for (const url of beforeRetry) {
       expect(h.revokedUrls).toContain(url)
     }
+  })
+})
+
+/** PG30 门禁②：历史路由协商 + WAL 分区序号续传 + 失败不推进游标 + 重连补读。 */
+describe('PG30 门禁②：WAL 历史续传与自动恢复', () => {
+  const messageRequests = (h: Harness): Recorded[] => h.env.requests.filter((r) => r.url.includes('/messages'))
+  const param = (request: Recorded, key: string): string | null => new URL(request.url, 'http://localhost').searchParams.get(key)
+  /** canonical 行桩；historyFn 语义 = 返回 after_id 之后的一页。 */
+  const canonical = (rows: Record<string, unknown>[]): ((afterId: string | null) => unknown[]) => {
+    return (afterId) => (afterId === null ? [...rows] : rows.filter((row) => BigInt(String(row.id)) > BigInt(afterId)))
+  }
+  const agentRow = (id: string, body: string): Record<string, unknown> => ({
+    id, sender_type: 'business_identity', sender_contact_id: null, client_msg_id: null, body,
+    created_at: '2026-12-13T12:00:00Z', assets: [],
+  })
+  const frame = (id: string): SseEvent => ({ id, event: 'message', data: JSON.stringify({ id }) })
+  const ids = (h: Harness): Array<string | null> => h.controller.currentState().messages.map((m) => m.id)
+  const bodies = (h: Harness): string[] => h.controller.currentState().messages.map((m) => m.body)
+  const A = '72057594037927940'
+  const B = '72057594037927942'
+  const C = '72057594037927943'
+  /** WAL 消息 id：按时间序落在 A 与 B 之间（TSID 单调，canonical after_id 游标可续）。 */
+  const W = '72057594037927941'
+
+  it('canonical 会话：首次同步先 discover（只带 installation_id + history_mode），之后只按 after_id 增量读', async () => {
+    const h = makeHarness({ history: [agentRow(A, '一')] })
+    await reachChat(h)
+    const calls = messageRequests(h)
+    expect(calls.map((r) => param(r, 'history_mode'))).toEqual(['discover', null])
+    const discover = new URL(calls[0]!.url, 'http://localhost').searchParams
+    expect([...discover.keys()].sort()).toEqual(['history_mode', 'installation_id'])
+    const before = calls.length
+    await h.controller.handleSseFrame(h.envelopeFrame('w1', 'message.appended'))
+    await h.settle()
+    expect(messageRequests(h).length).toBe(before + 1)
+    expect(param(messageRequests(h).at(-1)!, 'after_id')).toBe(A)
+    h.controller.closeAndCleanup()
+  })
+
+  it('WAL 会话：discover=wal → after_seq 逐页续传到最新，页成功派发后游标才前进', async () => {
+    let page = 0
+    const h = makeHarness({
+      historyMode: 'wal',
+      walHistory: (params) => {
+        expect(params.get('limit')).toBe('64')
+        page += 1
+        if (page === 1) return walPage([walRow(A, 1, '甲'), walRow(B, 2, '乙')], 2, 5, 9)
+        return walPage([walRow(C, 3, '丙'), walRow('72057594037927944', 4, '丁'), walRow('72057594037927945', 5, '戊')], 5, 5, 9)
+      },
+    })
+    await reachChat(h)
+    expect(messageRequests(h).map((r) => param(r, 'after_seq'))).toEqual([null, '0', '2'])
+    expect(messageRequests(h).every((r) => param(r, 'after_id') === null)).toBe(true)
+    expect(bodies(h)).toEqual(['甲', '乙', '丙', '丁', '戊'])
+    h.controller.closeAndCleanup()
+  })
+
+  it('读失败不推进游标（修复项）：读 503 后游标不跳到帧的消息 id，下一帧仍从同一读窗口读回', async () => {
+    let down = true
+    const rows: Record<string, unknown>[] = [agentRow(A, '一')]
+    const h = makeHarness({
+      historyFn: canonical(rows),
+      routeError: (request) => down && request.url.includes(`after_id=${A}`) ? walError(503, 'cs_journal_unavailable') : null,
+    })
+    await reachChat(h)
+    expect(ids(h)).toEqual([A])
+    rows.push(agentRow(B, '二'))
+    await h.controller.handleSseFrame(frame('72057594037927999'))
+    await h.settle()
+    // 读失败：帧 id（…999）不得成为游标。
+    down = false
+    await h.controller.handleSseFrame(frame('72057594037927999'))
+    await h.settle()
+    const reads = messageRequests(h).filter((r) => param(r, 'after_id') !== null).map((r) => param(r, 'after_id'))
+    expect(reads).toEqual([A, A])
+    expect(ids(h)).toEqual([A, B])
+    h.controller.closeAndCleanup()
+  })
+
+  it('游标只随读回的行推进：帧 id 不得把游标推到未读消息之后（单页截断不丢消息）', async () => {
+    const h = makeHarness({ historyFn: canonical([agentRow(A, '一'), agentRow(B, '二')]) })
+    await reachChat(h)
+    expect(ids(h)).toEqual([A, B])
+    // 帧 id = C（历史里尚不存在）；读回空页 → 游标停在 B。
+    await h.controller.handleSseFrame(frame(C))
+    await h.settle()
+    expect(param(messageRequests(h).at(-1)!, 'after_id')).toBe(B)
+    h.controller.closeAndCleanup()
+  })
+
+  it('WAL 页中途 503：walCursor 停在上一成功页，后续同步从该序号续读（不跳页）', async () => {
+    let failSecond = true
+    const h = makeHarness({
+      historyMode: 'wal',
+      walHistory: (params) => {
+        if (params.get('after_seq') === '0') return walPage([walRow(A, 1, '甲')], 1, 3, 3)
+        if (failSecond) return walError(503, 'cs_journal_unavailable')
+        return walPage([walRow(B, 2, '乙'), walRow(C, 3, '丙')], 3, 3, 3)
+      },
+    })
+    await reachChat(h)
+    expect(bodies(h)).toEqual(['甲'])
+    failSecond = false
+    await h.controller.handleSseFrame(h.envelopeFrame('w2', 'message.appended'))
+    await h.settle()
+    expect(messageRequests(h).map((r) => param(r, 'after_seq'))).toEqual([null, '0', '1', '1'])
+    expect(bodies(h)).toEqual(['甲', '乙', '丙'])
+    h.controller.closeAndCleanup()
+  })
+
+  it('路由切换 canonical → wal：after_id 读被 invalid_param.after_seq 拒 → 重新协商 → 按 after_seq 续读', async () => {
+    let mode: 'wal' | 'canonical' = 'canonical'
+    const h = makeHarness({
+      get historyMode() { return mode },
+      historyFn: () => (mode === 'wal' ? walError(400, 'invalid_param.after_seq') : []),
+      walHistory: () => walPage([walRow(A, 1, 'WAL 消息')], 1, 1, 1),
+    })
+    await reachChat(h)
+    mode = 'wal'
+    const before = messageRequests(h).length
+    await h.controller.handleSseFrame(h.envelopeFrame('w3', 'message.appended'))
+    await h.settle()
+    const tail = messageRequests(h).slice(before)
+    expect(tail.map((r) => [param(r, 'after_id') !== null, param(r, 'history_mode'), param(r, 'after_seq')])).toEqual([
+      [false, null, null],   // 全量 after_id 读（游标 0）→ 400
+      [false, 'discover', null],
+      [false, null, '0'],
+    ])
+    expect(bodies(h)).toEqual(['WAL 消息'])
+    h.controller.closeAndCleanup()
+  })
+
+  it('路由切换 wal → canonical：after_seq 读被拒 → 重新协商 → 按 after_id（已读最大 id）续读', async () => {
+    let mode: 'wal' | 'canonical' = 'wal'
+    const h = makeHarness({
+      get historyMode() { return mode },
+      historyFn: canonical([agentRow(A, '一'), agentRow(B, '二')]),
+      walHistory: (params) => (params.get('after_seq') === '0'
+        ? walPage([walRow(W, 1, 'WAL 消息')], 1, 1, 1)
+        : walError(400, 'invalid_param.after_seq')),
+    })
+    await reachChat(h)
+    expect(bodies(h)).toEqual(['WAL 消息'])
+    mode = 'canonical'
+    const before = messageRequests(h).length
+    await h.controller.handleSseFrame(h.envelopeFrame('w3b', 'message.appended'))
+    await h.settle()
+    const tail = messageRequests(h).slice(before)
+    expect(tail.map((r) => [param(r, 'history_mode'), param(r, 'after_seq'), param(r, 'after_id')])).toEqual([
+      [null, '1', null],
+      ['discover', null, null],
+      [null, null, W],
+    ])
+    // A 早于 WAL 认领、从未经 canonical 读回属既有语义之外；此处断言：WAL 消息不丢、
+    // 其后到达的 B 被续读。
+    expect(bodies(h)).toEqual(['WAL 消息', '二'])
+    h.controller.closeAndCleanup()
+  })
+
+  it('409 cs_history_recovery_required：已回收窗口改读 history_mode=recover（PG 权威投影），补齐后从回收点续读 WAL', async () => {
+    const calls: string[] = []
+    const h = makeHarness({
+      historyMode: 'wal',
+      walHistory: (params) => {
+        calls.push(`${params.get('history_mode') ?? 'wal'}:${params.get('after_seq')}:${params.get('through_seq')}`)
+        if (params.get('history_mode') === 'recover') {
+          expect(params.get('after_seq')).toBe('0')
+          return {
+            messages: [walRow(A, 1, '已落库')],
+            tombstones: [{ id: B, partition_seq: 2, status: 'hidden' }],
+            next_after_seq: 2, through_seq: 2, has_more: false,
+          }
+        }
+        if (params.get('after_seq') === '0') return walError(409, 'cs_history_recovery_required', { reclaimed_through_seq: '2' })
+        return walPage([walRow(C, 3, '仍在 WAL')], 3, 3, 3)
+      },
+    })
+    await reachChat(h)
+    expect(calls).toEqual(['wal:0:null', 'recover:0:2', 'wal:2:null'])
+    // 墓碑行（已隐藏，从未展示）不得渲染。
+    expect(bodies(h)).toEqual(['已落库', '仍在 WAL'])
+    h.controller.closeAndCleanup()
+  })
+
+  it('recover 窗口未落库（cs_history_recovery_incomplete）：WAL 游标停在回收点之前，不越过缺口', async () => {
+    let attempt = 0
+    const h = makeHarness({
+      historyMode: 'wal',
+      walHistory: (params) => {
+        if (params.get('history_mode') === 'recover') {
+          attempt += 1
+          return attempt === 1
+            ? walError(409, 'cs_history_recovery_incomplete', { first_unresolved_seq: '1' })
+            : { messages: [walRow(A, 1, '已落库')], tombstones: [], next_after_seq: 2, through_seq: 2, has_more: false }
+        }
+        if (params.get('after_seq') === '0') return walError(409, 'cs_history_recovery_required', { reclaimed_through_seq: '2' })
+        return walPage([walRow(C, 3, '仍在 WAL')], 3, 3, 3)
+      },
+    })
+    await reachChat(h)
+    expect(bodies(h)).toEqual([])
+    await h.controller.handleSseFrame(h.envelopeFrame('w4', 'message.appended'))
+    await h.settle()
+    expect(bodies(h)).toEqual(['已落库', '仍在 WAL'])
+    const afterSeqs = messageRequests(h).filter((r) => param(r, 'history_mode') !== 'discover')
+      .map((r) => `${param(r, 'history_mode') ?? 'wal'}:${param(r, 'after_seq')}`)
+    expect(afterSeqs).toEqual(['wal:0', 'recover:0', 'wal:0', 'recover:0', 'wal:2'])
+    h.controller.closeAndCleanup()
+  })
+
+  it('fail-closed：页不变量被破坏 / 行形状非法 / gap_unverified → 整页拒收，游标不动、不渲染半页', async () => {
+    const badPages: unknown[] = [
+      { ...walPage([walRow(A, 1, '半页')], 1, 3, 3), has_more: false },
+      { ...walPage([walRow(A, 1, '越界')], 3, 3, 2) },
+      { ...walPage([walRow(A, 1, '倒退')], 4, 3, 9) },
+      { ...walPage([{ id: '', sender_type: 'business_identity', body: '无 id' }], 1, 1, 1) },
+      walError(409, 'cs_history_gap_unverified'),
+    ]
+    for (const bad of badPages) {
+      let first = true
+      const h = makeHarness({
+        historyMode: 'wal',
+        walHistory: () => {
+          if (first) { first = false; return bad }
+          return walPage([walRow(C, 1, '重读成功')], 1, 1, 1)
+        },
+      })
+      await reachChat(h)
+      expect(h.controller.currentState().phase).toBe('chat')
+      expect(bodies(h)).toEqual([])
+      await h.controller.handleSseFrame(h.envelopeFrame('w5', 'message.appended'))
+      await h.settle()
+      expect(messageRequests(h).map((r) => param(r, 'after_seq'))).toEqual([null, '0', '0'])
+      expect(bodies(h)).toEqual(['重读成功'])
+      h.controller.closeAndCleanup()
+    }
+  })
+
+  it('discover 不可用：旧后端 400 → 固定 canonical 不再协商；5xx → 本次按 canonical 读、下次同步重新协商', async () => {
+    // 旧后端（不认识 history_mode）：400 族。
+    let legacy = true
+    const h = makeHarness({
+      routeError: (request) => (legacy && request.url.includes('history_mode=discover') ? walError(400, 'invalid_param.history_mode') : null),
+      history: [agentRow(A, '一')],
+    })
+    await reachChat(h)
+    expect(ids(h)).toEqual([A])
+    legacy = false
+    await h.controller.handleSseFrame(h.envelopeFrame('w6', 'message.appended'))
+    await h.settle()
+    expect(param(messageRequests(h).at(-1)!, 'history_mode')).toBeNull()
+    h.controller.closeAndCleanup()
+    // 网关 5xx：协商失败不挡历史读；下次同步重新协商。
+    let discoverDown = true
+    const g = makeHarness({
+      historyMode: 'wal',
+      walHistory: () => walPage([walRow(B, 1, 'WAL 消息')], 1, 1, 1),
+      history: [agentRow(A, '一')],
+      routeError: (request) => (discoverDown && request.url.includes('history_mode=discover') ? walError(503, 'cs_journal_unavailable') : null),
+    })
+    await reachChat(g)
+    expect(ids(g)).toEqual([A])
+    discoverDown = false
+    await g.controller.handleSseFrame(g.envelopeFrame('w7', 'message.appended'))
+    await g.settle()
+    const tail = messageRequests(g).slice(-2)
+    expect(tail.map((r) => [param(r, 'history_mode'), param(r, 'after_seq')])).toEqual([['discover', null], [null, '0']])
+    expect(bodies(g)).toEqual(['一', 'WAL 消息'])
+    g.controller.closeAndCleanup()
+  })
+
+  it('重协商后仍 invalid_param.after_seq：按失败处理（不吞成成功），下次同步继续重协商重读', async () => {
+    const h = makeHarness({ historyFn: () => walError(400, 'invalid_param.after_seq') })
+    await reachChat(h)
+    expect(h.controller.currentState().phase).toBe('chat')
+    // 首次同步：discover → after_id 读被拒 → 重协商 → 再被拒（共 4 次请求）。
+    expect(messageRequests(h).map((r) => param(r, 'history_mode'))).toEqual(['discover', null, 'discover', null])
+    const before = messageRequests(h).length
+    await h.controller.handleSseFrame(h.envelopeFrame('w8', 'message.appended'))
+    await h.settle()
+    expect(messageRequests(h).length).toBe(before + 4)
+    h.controller.closeAndCleanup()
+  })
+
+  it('重连自动补读：reconnecting/offline → online 后重新协商路由并从已确认游标续读；首次 online 不补读', async () => {
+    const rows: Record<string, unknown>[] = [agentRow(A, '一')]
+    const h = makeHarness({ historyFn: canonical(rows) })
+    await reachChat(h)
+    expect(ids(h)).toEqual([A])
+    // 断线期间到达的新消息（无 SSE 帧提示）。
+    rows.push(agentRow(B, '断线期间到达'))
+    const stream = h.streams[0]!
+    const before = messageRequests(h).length
+    stream.onStatus('connecting')
+    stream.onStatus('online')
+    await h.settle()
+    expect(messageRequests(h).length).toBe(before)
+    stream.onStatus('reconnecting')
+    stream.onStatus('offline')
+    await h.settle()
+    expect(messageRequests(h).length).toBe(before)
+    stream.onStatus('online')
+    await h.settle()
+    const tail = messageRequests(h).slice(before)
+    expect(tail.map((r) => [param(r, 'history_mode'), param(r, 'after_id')])).toEqual([['discover', null], [null, A]])
+    expect(ids(h)).toEqual([A, B])
+    h.controller.closeAndCleanup()
+  })
+
+  it('WAL 路由轮询：SSE 无 message 帧也按 historyPollMs 周期续读 after_seq', async () => {
+    let head = 0
+    const h = makeHarness({
+      historyMode: 'wal',
+      historyPollMs: 5,
+      walHistory: (params) => {
+        const after = Number(params.get('after_seq'))
+        if (after < 2) {
+          head = after + 1
+          return walPage([walRow(`7205759403792794${head}`, head, `第${head}条`)], head, head, head)
+        }
+        return walPage([], after, after, after)
+      },
+    })
+    await reachChat(h)
+    for (let round = 0; round < 40 && bodies(h).length < 2; round += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 5))
+    }
+    expect(bodies(h)).toEqual(['第1条', '第2条'])
+    // 关闭后轮询停止。
+    h.controller.closeAndCleanup()
+    const count = messageRequests(h).length
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    expect(messageRequests(h).length).toBe(count)
+  })
+
+  it('首个历史读瞬态失败（503）不进入错误页：仍进入聊天并启动事件流，游标不动、后续自动补读', async () => {
+    let down = true
+    const h = makeHarness({
+      history: [agentRow(A, '恢复后读到')],
+      routeError: (request) => (down && request.method === 'GET' && request.url.includes('/messages') ? walError(503, 'cs_journal_unavailable') : null),
+    })
+    await reachChat(h)
+    expect(h.controller.currentState().phase).toBe('chat')
+    expect(h.streams).toHaveLength(1)
+    expect(bodies(h)).toEqual([])
+    down = false
+    await h.controller.handleSseFrame(frame('72057594037927999'))
+    await h.settle()
+    expect(ids(h)).toEqual([A])
+    h.controller.closeAndCleanup()
+  })
+
+  it('显式阅读 ACK 自动补发：停库期间 PATCH 503 的已读回执，在重连补读成功后重新观察并补发', async () => {
+    let down = true
+    const h = makeHarness({
+      readForeground: () => true,
+      history: [agentRow(A, '坐席消息')],
+      routeError: (request) => (down && request.method === 'PATCH' ? walError(503, 'cs_pg_unavailable') : null),
+    })
+    await reachChat(h)
+    h.visible.push(A)
+    h.controller.observeVisibleAgentMessages([A])
+    await h.settle()
+    const patches = (): Recorded[] => h.env.requests.filter((r) => r.method === 'PATCH')
+    expect(patches()).toHaveLength(1)
+    // 停库期间无新可见性事件：不会自发重试。
+    await h.settle()
+    expect(patches()).toHaveLength(1)
+    down = false
+    const stream = h.streams[0]!
+    stream.onStatus('reconnecting')
+    stream.onStatus('online')
+    await h.settle()
+    expect(patches()).toHaveLength(2)
+    expect(patches()[1]?.body).toEqual({ installation_id: '72057594037928001', message_ids: [A] })
+    h.controller.closeAndCleanup()
   })
 })
 

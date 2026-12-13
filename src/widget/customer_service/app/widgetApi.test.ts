@@ -510,3 +510,56 @@ it('C04 direct widget status/renew retain installation and object_key addressing
   expect(status.attemptId).toBe(2)
   expect(calls.every((call) => call.credentials === 'omit')).toBe(true)
 })
+
+/** PG30 门禁②：历史路由协商 + WAL 分页读 + 错误信封机读字段。 */
+describe('PG30 门禁②：discoverHistory / listMessagesBySeq / WidgetApiError 信封字段', () => {
+  const SCOPE = { installationId: '72057594037928001' }
+  const SESSION = '72057594037927936'
+  const PAGE = {
+    messages: [{ id: '72057594037927940', sender_type: 'business_identity', body: 'hi', created_at: 1789600000, assets: [], partition_seq: 2 }],
+    head: 2, through_seq: 2, next_after_seq: 2, has_more: false,
+  }
+  /** 非 2xx 应答桩：`{code,msg,payload}` 错误信封（jsonThrow = 非 JSON 错误体）。 */
+  function makeErrorResponder(status: number, msg: string, payload: unknown, jsonThrow = false) {
+    const fetchImpl = (async () => ({
+      ok: false, status,
+      json: async () => { if (jsonThrow) throw new SyntaxError('html'); return { code: status, msg, payload } },
+    })) as unknown as typeof fetch
+    return fetchImpl
+  }
+
+  it('discoverHistory：GET …?history_mode=discover → 路由结果；响应形状非法 → 502', async () => {
+    const wal = makeFetchResponder(() => ({ history_mode: 'wal', cursor: 'after_seq' }))
+    expect(await new WidgetApiClient(wal.fetchImpl).discoverHistory(SESSION, SCOPE)).toEqual({ historyMode: 'wal', cursor: 'after_seq' })
+    expect(wal.requests[0]?.url).toBe(`/api/v1/cs/widget/sessions/${SESSION}/messages?installation_id=72057594037928001&history_mode=discover`)
+    expect(wal.requests[0]?.init.credentials).toBe('omit')
+    const canonical = makeFetchResponder(() => ({ history_mode: 'canonical', cursor: 'after_id' }))
+    expect(await new WidgetApiClient(canonical.fetchImpl).discoverHistory(SESSION, SCOPE)).toEqual({ historyMode: 'canonical', cursor: 'after_id' })
+    const bad = makeFetchResponder(() => ({ history_mode: 'wal', cursor: 'after_id' }))
+    await expect(new WidgetApiClient(bad.fetchImpl).discoverHistory(SESSION, SCOPE)).rejects.toMatchObject({ name: 'WidgetApiError', status: 502 })
+  })
+
+  it('listMessagesBySeq：GET …?after_seq=&limit=64 → 页；不变量破坏整页拒收（502）', async () => {
+    const ok = makeFetchResponder(() => PAGE)
+    const page = await new WidgetApiClient(ok.fetchImpl).listMessagesBySeq(SESSION, SCOPE, { afterSeq: 0 })
+    expect(page).toEqual({
+      messages: [expect.objectContaining({ id: '72057594037927940', partitionSeq: 2 })],
+      tombstones: [], nextAfterSeq: 2, throughSeq: 2, head: 2, hasMore: false,
+    })
+    expect(ok.requests[0]?.url).toBe(`/api/v1/cs/widget/sessions/${SESSION}/messages?installation_id=72057594037928001&after_seq=0&limit=64`)
+    const broken = makeFetchResponder(() => ({ ...PAGE, has_more: true }))
+    await expect(new WidgetApiClient(broken.fetchImpl).listMessagesBySeq(SESSION, SCOPE, { afterSeq: 0 })).rejects.toMatchObject({ status: 502 })
+  })
+
+  it('错误信封机读：非 2xx 的 {code,msg,payload} → status/code/payload；非 JSON 错误体 → code/payload 为 null', async () => {
+    const api = new WidgetApiClient(makeErrorResponder(409, 'cs_history_recovery_required', { reclaimed_through_seq: '900' }))
+    const error = await api.listMessagesBySeq(SESSION, SCOPE, { afterSeq: 0 }).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(WidgetApiError)
+    expect(error).toMatchObject({ status: 409, code: 'cs_history_recovery_required', payload: { reclaimed_through_seq: '900' } })
+    expect((error as Error).message).toContain('HTTP 409')
+    const raw = new WidgetApiClient(makeErrorResponder(502, 'bad_gateway', {}, true))
+    await expect(raw.listMessagesBySeq(SESSION, SCOPE, { afterSeq: 0 })).rejects.toMatchObject({ status: 502, code: null, payload: null })
+    // 既有 2 参构造不变（code/payload 缺省 null）。
+    expect(new WidgetApiError('x', 500)).toMatchObject({ status: 500, code: null, payload: null })
+  })
+})
