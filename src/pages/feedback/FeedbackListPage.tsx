@@ -4,7 +4,7 @@ import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Send, Loader2, PanelRightOpen, Download, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
-import { PageHeader, LoadingState, ErrorState, StatusBadge, DataTable, DataTablePagination, FilterBar, EntityDrawer } from '@/components/shared'
+import { PageHeader, LoadingState, ErrorState, StatusBadge, DataTable, DataTablePagination, FilterBar, EntityDrawer, ConfirmDialog } from '@/components/shared'
 import {
   Feedback,
   FeedbackListParams,
@@ -422,6 +422,8 @@ export function FeedbackListPage() {
                 size="sm"
                 variant="ghost"
                 className="text-destructive hover:text-destructive"
+                title="删除反馈"
+                aria-label="删除反馈"
                 onClick={(event) => {
                   event.stopPropagation()
                   setDeleteConfirmId(row.original.id)
@@ -438,6 +440,12 @@ export function FeedbackListPage() {
 
   const feedbacks = data?.items || []
   const pagination = data
+  // ADM-04：确认文案必须标识目标（内容摘要），缺失时回退 ID
+  const deleteConfirmTarget = deleteConfirmId
+    ? feedbacks.find((item) => String(item.id) === String(deleteConfirmId))
+    : undefined
+  const deleteConfirmLabel = (deleteConfirmTarget?.content || '').trim().slice(0, 30)
+    || String(deleteConfirmId ?? '')
 
   const handleExportCsv = () => {
     const csvColumns: CsvColumn<Feedback>[] = [
@@ -623,29 +631,29 @@ export function FeedbackListPage() {
         </div>
       </EntityDrawer>
 
-      <AlertDialog open={deleteConfirmId !== null} onOpenChange={(open) => { if (!open) setDeleteConfirmId(null) }}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>确认删除反馈</AlertDialogTitle>
-            <AlertDialogDescription>
-              该操作不可恢复，反馈将被软删除（status = -1）。确认继续？
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <Button variant="outline" onClick={() => setDeleteConfirmId(null)} disabled={deleteMutation.isPending}>
-              取消
-            </Button>
-            <Button
-              variant="destructive"
-              disabled={deleteMutation.isPending}
-              onClick={() => { if (deleteConfirmId) deleteMutation.mutate(deleteConfirmId) }}
-            >
-              {deleteMutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-              确认删除
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      {/* ADM-04：删除为破坏性操作，统一走 ConfirmDialog（destructive + loading）。
+          mutateAsync 等待结果：成功才关闭弹窗，失败保持打开以便重试（onError 已 toast）。 */}
+      <ConfirmDialog
+        open={deleteConfirmId !== null}
+        onOpenChange={(open) => { if (!open) setDeleteConfirmId(null) }}
+        title="确认删除反馈"
+        description={
+          deleteConfirmId
+            ? `将删除反馈「${deleteConfirmLabel}」（ID: ${deleteConfirmId}）。该操作不可恢复，反馈将被软删除（status = -1）。确认继续？`
+            : undefined
+        }
+        confirmText="确认删除"
+        variant="destructive"
+        loading={deleteMutation.isPending}
+        onConfirm={async () => {
+          if (!deleteConfirmId) return
+          try {
+            await deleteMutation.mutateAsync(deleteConfirmId)
+          } catch {
+            // 失败已由 onError toast 呈现；弹窗保持打开便于重试
+          }
+        }}
+      />
 
       <AlertDialog open={workflowDialogOpen} onOpenChange={setWorkflowDialogOpen}>
         <AlertDialogContent>

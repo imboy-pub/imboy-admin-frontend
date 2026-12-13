@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { LegacyColumnDef, getCoreRowModel, useLegacyTable } from '@tanstack/react-table/legacy'
-import { Activity, FileSearch, KeyRound, Plus, Shield, UserCircle, Download, Ban, Loader2 } from 'lucide-react'
+import { Activity, FileSearch, KeyRound, Plus, Shield, UserCircle, Download, Ban } from 'lucide-react'
 import { toast } from 'sonner'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -27,14 +27,6 @@ import {
   type AdminListParams,
   type CreateAdminInput,
 } from '@/services/api/admins'
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
 import { getRoleListPayload, getLoginPage } from '@/modules/identity'
 import { useListQueryState } from '@/hooks/useListQueryState'
 import { useAuthStore } from '@/stores/authStore'
@@ -317,6 +309,14 @@ export function AdminListPage() {
 
   const adminRows = data?.items || []
   const totalAdmins = data?.total || adminRows.length
+  // ADM-04：确认文案必须标识目标（昵称/账号），缺失时回退 ID
+  const disableConfirmTarget = disableConfirmId
+    ? adminRows.find((item) => String(item.id) === disableConfirmId)
+    : undefined
+  const disableConfirmLabel = disableConfirmTarget?.nickname
+    || disableConfirmTarget?.account
+    || disableConfirmId
+    || ''
 
   const handleExportCsv = () => {
     const columns = [
@@ -563,29 +563,29 @@ export function AdminListPage() {
         </CardContent>
       </Card>
 
-      <AlertDialog open={disableConfirmId !== null} onOpenChange={(open) => { if (!open) setDisableConfirmId(null) }}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>确认禁用管理员</AlertDialogTitle>
-            <AlertDialogDescription>
-              禁用后该管理员将无法登录，且当前后台暂不支持直接重新启用（需由后端处理）。确认继续？
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <Button variant="outline" onClick={() => setDisableConfirmId(null)} disabled={disableMutation.isPending}>
-              取消
-            </Button>
-            <Button
-              variant="destructive"
-              disabled={disableMutation.isPending}
-              onClick={() => { if (disableConfirmId) disableMutation.mutate(disableConfirmId) }}
-            >
-              {disableMutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-              确认禁用
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      {/* ADM-04：禁用为破坏性操作，统一走 ConfirmDialog（destructive + loading）。
+          mutateAsync 等待结果：成功才关闭弹窗，失败保持打开以便重试（onError 已 toast）。 */}
+      <ConfirmDialog
+        open={disableConfirmId !== null}
+        onOpenChange={(open) => { if (!open) setDisableConfirmId(null) }}
+        title="确认禁用管理员"
+        description={
+          disableConfirmId
+            ? `将禁用管理员「${disableConfirmLabel}」（ID: ${disableConfirmId}）。禁用后该管理员将无法登录，且当前后台暂不支持直接重新启用（需由后端处理）。确认继续？`
+            : undefined
+        }
+        confirmText="确认禁用"
+        variant="destructive"
+        loading={disableMutation.isPending}
+        onConfirm={async () => {
+          if (!disableConfirmId) return
+          try {
+            await disableMutation.mutateAsync(disableConfirmId)
+          } catch {
+            // 失败已由 onError toast 呈现；弹窗保持打开便于重试
+          }
+        }}
+      />
 
       <ConfirmDialog
         open={pendingRoleChange !== null}
