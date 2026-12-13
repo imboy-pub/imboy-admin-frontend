@@ -12,7 +12,7 @@
  *   ConfirmDialog — title, description, confirm/cancel callbacks
  */
 import '../../test/setupDom'
-import { afterEach, describe, expect, it } from 'bun:test'
+import { afterEach, describe, expect, it, vi } from 'bun:test'
 import { render, fireEvent, cleanup } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import React from 'react'
@@ -553,6 +553,129 @@ describe('ConfirmDialog', () => {
     fireEvent.click(getByText('立即确认'))
     await new Promise((r) => setTimeout(r, 0))
     expect(confirmed).toBe(true)
+  })
+
+  // —— ADM-04 补测：破坏性确认语义 ——
+  it('renders destructive variant styling on the confirm button (ADM-04)', () => {
+    const { getByRole } = render(
+      <ConfirmDialog
+        open={true}
+        onOpenChange={() => {}}
+        title="确认禁用管理员"
+        description="禁用后无法登录"
+        confirmText="确认禁用"
+        variant="destructive"
+        onConfirm={() => {}}
+      />
+    )
+    const confirmBtn = getByRole('button', { name: '确认禁用' }) as HTMLButtonElement
+    expect(confirmBtn).toBeTruthy()
+    // Button variant="destructive" 的样式语义（红色系）必须落到确认按钮上
+    expect(confirmBtn.className).toContain('destructive')
+  })
+
+  it('renders default variant styling when variant is default', () => {
+    const { getByRole } = render(
+      <ConfirmDialog
+        open={true}
+        onOpenChange={() => {}}
+        title="确认变更角色"
+        onConfirm={() => {}}
+      />
+    )
+    const confirmBtn = getByRole('button', { name: '确认' }) as HTMLButtonElement
+    expect(confirmBtn.className).not.toContain('destructive')
+  })
+
+  // —— ADM-04 补测：loading 态禁用 ——
+  it('disables both confirm and cancel buttons while loading (ADM-04)', () => {
+    const { getByRole } = render(
+      <ConfirmDialog
+        open={true}
+        onOpenChange={() => {}}
+        title="确认删除反馈"
+        confirmText="确认删除"
+        loading={true}
+        onConfirm={() => {}}
+      />
+    )
+    const confirmBtn = getByRole('button', { name: '确认删除' }) as HTMLButtonElement
+    const cancelBtn = getByRole('button', { name: '取消' }) as HTMLButtonElement
+    expect(confirmBtn.disabled).toBe(true)
+    expect(cancelBtn.disabled).toBe(true)
+  })
+
+  // —— ADM-04 补测：in-flight 重复提交保护 ——
+  it('fires onConfirm only once when confirm is clicked repeatedly in-flight (ADM-04)', async () => {
+    let resolveConfirm!: () => void
+    const onConfirm = vi.fn(
+      () => new Promise<void>((resolve) => { resolveConfirm = resolve })
+    )
+    const onOpenChange = vi.fn()
+    const { getByRole } = render(
+      <ConfirmDialog
+        open={true}
+        onOpenChange={onOpenChange}
+        title="确认删除反馈"
+        confirmText="确认删除"
+        onConfirm={onConfirm}
+      />
+    )
+    // loading prop 尚未传播（父组件 setState 异步），两次同步点击必须只触发一次
+    const confirmBtn = getByRole('button', { name: '确认删除' })
+    fireEvent.click(confirmBtn)
+    fireEvent.click(confirmBtn)
+    expect(onConfirm).toHaveBeenCalledTimes(1)
+
+    resolveConfirm()
+    await new Promise((r) => setTimeout(r, 0))
+    expect(onConfirm).toHaveBeenCalledTimes(1)
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+  })
+
+  it('does not fire onConfirm when cancelled before confirm (ADM-04)', () => {
+    const onConfirm = vi.fn()
+    const onOpenChange = vi.fn()
+    const { getByText } = render(
+      <ConfirmDialog
+        open={true}
+        onOpenChange={onOpenChange}
+        title="确认删除"
+        confirmText="确认删除"
+        onConfirm={onConfirm}
+      />
+    )
+    fireEvent.click(getByText('取消'))
+    expect(onConfirm).not.toHaveBeenCalled()
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+  })
+
+  // —— ADM-04 补测：确认后果文案缺失时的 sr-only 兜底 ——
+  it('marks the fallback consequence text as sr-only when description is omitted (ADM-04)', () => {
+    const { getByText } = render(
+      <ConfirmDialog
+        open={true}
+        onOpenChange={() => {}}
+        title="确认禁用管理员"
+        onConfirm={() => {}}
+      />
+    )
+    const fallback = getByText('确定要执行“确认禁用管理员”吗？')
+    expect(fallback.className).toContain('sr-only')
+  })
+
+  it('does not apply sr-only to an explicit description (ADM-04)', () => {
+    const { getByText } = render(
+      <ConfirmDialog
+        open={true}
+        onOpenChange={() => {}}
+        title="确认删除"
+        description="该操作不可恢复"
+        onConfirm={() => {}}
+      />
+    )
+    const explicit = getByText('该操作不可恢复')
+    expect(explicit.className).not.toContain('sr-only')
   })
 })
 
