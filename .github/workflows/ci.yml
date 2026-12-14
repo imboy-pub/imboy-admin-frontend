@@ -31,6 +31,8 @@ jobs:
     outputs:
       admin_sha: ${{ steps.contract-source.outputs.admin_sha }}
       backend_sha: ${{ steps.contract-source.outputs.backend_sha }}
+      admin_tree: ${{ steps.contract-source.outputs.admin_tree }}
+      backend_tree: ${{ steps.contract-source.outputs.backend_tree }}
     env:
       IMBOY_REPO_DIR: ${{ github.workspace }}/.cross-repo/imboy
 
@@ -69,12 +71,16 @@ jobs:
         run: |
           admin_sha="$(git rev-parse HEAD)"
           backend_sha="$(git -C "$IMBOY_REPO_DIR" rev-parse HEAD)"
+          admin_tree="$(git rev-parse 'HEAD^{tree}')"
+          backend_tree="$(git -C "$IMBOY_REPO_DIR" rev-parse 'HEAD^{tree}')"
           if [[ "$BACKEND_REF" != main && "$backend_sha" != "$BACKEND_REF" ]]; then
             echo "::error::Backend checkout does not match the requested SHA"
             exit 1
           fi
           printf 'admin_sha=%s\n' "$admin_sha" >> "$GITHUB_OUTPUT"
           printf 'backend_sha=%s\n' "$backend_sha" >> "$GITHUB_OUTPUT"
+          printf 'admin_tree=%s\n' "$admin_tree" >> "$GITHUB_OUTPUT"
+          printf 'backend_tree=%s\n' "$backend_tree" >> "$GITHUB_OUTPUT"
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -154,6 +160,36 @@ jobs:
           if not ok:
               raise SystemExit('Cross-repo contract requires a successful report with exactly 7 passed tests and no skips.')
           PY
+
+      - name: Test exact-SHA Admin contract receipt generator
+        run: python3 -m unittest discover -s scripts/test -p test_admin_contract_receipt.py -v
+
+      - name: Create exact-SHA Admin contract receipt
+        if: ${{ success() && github.event_name == 'workflow_dispatch' && inputs.backend_sha != '' }}
+        env:
+          ADMIN_SHA: ${{ steps.contract-source.outputs.admin_sha }}
+          ADMIN_TREE: ${{ steps.contract-source.outputs.admin_tree }}
+          BACKEND_SHA: ${{ steps.contract-source.outputs.backend_sha }}
+          BACKEND_TREE: ${{ steps.contract-source.outputs.backend_tree }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          CONTRACT_OUTCOME: ${{ steps.cross-repo-contract.outcome }}
+        run: |
+          python3 scripts/ci/create_admin_contract_receipt.py \
+            --report test-results/cross-repo-contract.xml \
+            --output test-results/admin-contract-receipt.json
+
+      - name: Upload exact-SHA Admin contract receipt
+        if: ${{ success() && github.event_name == 'workflow_dispatch' && inputs.backend_sha != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: admin-contract-receipt
+          path: |
+            test-results/admin-contract-receipt.json
+            test-results/cross-repo-contract.xml
+          if-no-files-found: error
 
       - name: Lint
         run: bun run lint
