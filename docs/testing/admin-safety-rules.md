@@ -1,7 +1,7 @@
 # Admin Safety Rules 记录（ADM-01..08）/ Admin safety rule registry entries
 
 > 对应规则真源：imboy 后端仓 `docs/design/engineering-rules-v2/PRD.md` §7（ADM-01..08）。
-> 本文件是 admin-admin-frontend 仓对每条规则的登记记录，供后端 Rule Registry 引用。
+> 本文件是 imboy-admin-frontend 仓对每条规则的登记记录，供后端 Rule Registry 引用。
 > 字段口径按 PRD §3：Rule ID / Owner / Authority / Scope / Enforcement level / Entry point / Tests / Evidence 或 BLOCKED / Exceptions / Review trigger。
 > Enforcement level 只允许四种如实取值：`ci_blocking` | `local_advisory` | `review_required` | `planned`。
 > 本文档不做运行收据：提到的测试均以对应 workflow/job 或命令的实际绿色运行为准。
@@ -10,7 +10,7 @@
 |---|---|
 | 记录范围 / Scope | imboy-pub/imboy-admin-frontend（React 管理后台） |
 | 规则真源 / Authority | [imboy 仓 PRD §7](https://github.com/imboy-pub/imboy/blob/main/docs/design/engineering-rules-v2/PRD.md)（只读引用） |
-| 登记基线 / Baseline | `test/admin-safety-gaps-and-rules` 分支（基线 origin/main `b6ec754`，imboy#190 ADMIN-SAFETY 补缺口批次） |
+| 登记基线 / Baseline | `test/admin-safety-gaps-and-rules` 分支（基线 origin/main `8067dee`，imboy#190 ADMIN-SAFETY 补缺口批次） |
 | Owner | imboy-admin-frontend maintainers |
 | 关键业务流清单 / Business-flow inventory | [tests/e2e/scenarios/business-flows.json](../../tests/e2e/scenarios/business-flows.json)（ADM-08） |
 
@@ -59,7 +59,7 @@
 - **Scope**: 删除/吊销/封禁/归档/解散/强制下线/凭据轮换/批量破坏性操作必须显式确认；确认须标识目标与后果；destructive 变体与 in-flight 防重复提交必须存在；可逆/低风险操作登记例外。
 - **Enforcement level**: `ci_blocking`（单元/组件层，经 `ci.yml` lint-and-build `Test` step 全量跑）
 - **Entry point**: `bun run test src/components/shared/shared.test.tsx`（ConfirmDialog：destructive 样式语义、loading 双按钮禁用、in-flight 双击仅触发一次、未确认不触发、sr-only 后果兜底）；页面确认流：`bun run test src/pages/admins/AdminListPage.test.tsx src/pages/feedback/FeedbackListPage.test.tsx`（取消不发请求、确认恰一次 mutation、destructive 样式、目标标识文案）。
-- **Tests**: 上列三个测试文件，本批次合计 110 用例全绿（其中 ADM-04 新增 12 用例）。
+- **Tests**: 上列三个测试文件，本批次合计 110 用例全绿（其中 ADM-04 新增 9 用例：shared 7 + AdminListPage 1 + FeedbackListPage 1）。
 - **Evidence**: 本批次实测：shared.test.tsx 100 pass（含 7 个 ConfirmDialog ADM-04 用例）；AdminListPage/FeedbackListPage 确认流各 1 条端到端组件测试；共享 `ConfirmDialog` 已修复 destructive 变体被 twMerge 剥除的缺陷（原 `asChild+Button` 链路下破坏性视觉从未生效）并加组件内 in-flight 守卫。
 - **Exceptions（登记）**: `FeedbackListPage` 的「反馈模板与 SLA 配置」弹窗保留裸 AlertDialog——为可逆的本地兜底配置编辑（保存失败可重试、无不可逆后果），不属破坏性操作；`AdminListPage` 角色变更确认使用 default 变体（角色变更可再改回，且弹窗明确标识目标与目标角色）。复审条件：SLA 配置若增加不可逆行为（如清空后端配置）须升级为 destructive 确认。
 - **Review trigger**: 新增破坏性操作入口、确认组件语义变更、批量操作上线时。
