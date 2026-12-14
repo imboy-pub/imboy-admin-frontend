@@ -1,5 +1,6 @@
 # Admin Safety Rules 记录（ADM-01..08）/ Admin safety rule registry entries
 
+> 语言 / Languages: 简体中文（权威） | [English](./admin-safety-rules.en.md)
 > 对应规则真源：imboy 后端仓 `docs/design/engineering-rules-v2/PRD.md` §7（ADM-01..08）。
 > 本文件是 imboy-admin-frontend 仓对每条规则的登记记录，供后端 Rule Registry 引用。
 > 字段口径按 PRD §3：Rule ID / Owner / Authority / Scope / Enforcement level / Entry point / Tests / Evidence 或 BLOCKED / Exceptions / Review trigger。
