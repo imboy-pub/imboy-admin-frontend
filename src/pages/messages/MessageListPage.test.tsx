@@ -324,6 +324,99 @@ describe('MessageListPage flow', () => {
     expect(getCalls.some((call) => call.page === 2 && call.msg_scope === 'c2c')).toBe(false)
   })
 
+  // —— ADM-07 补测：乱序响应竞态 ——
+  // 旧筛选的慢请求晚于新筛选的快请求返回时，表格必须只呈现新筛选结果，
+  // 不允许 stale 响应覆盖新状态；且筛选变更触发的请求必须带 page=1。
+  it('does not let a slow stale-filter response overwrite a newer filter result (ADM-07)', async () => {
+    type RaceCall = { page: number; size: number; msg_scope: string; keyword?: string }
+    const getCalls: RaceCall[] = []
+
+    // 旧筛选（scope=all + keyword=old）的响应被闸门挂起，最后才 resolve
+    let resolveStale!: (value: unknown) => void
+    const staleGate = new Promise((resolve) => { resolveStale = resolve })
+    let staleRequested = false
+
+    const makePayload = (suffix: string, page: number, size: number) => ({
+      data: {
+        code: 0,
+        msg: 'ok',
+        payload: {
+          items: [createMockMessageItem(suffix, 'c2c')],
+          page,
+          size,
+          total: 25,
+          total_pages: Math.ceil(25 / size),
+        },
+      },
+    })
+
+    mutableClient.get = async (url: string, config?: { params?: Record<string, unknown> }) => {
+      if (url !== '/message/list') {
+        throw new Error(`unexpected GET url: ${url}`)
+      }
+      const page = Number(config?.params?.page ?? 1)
+      const size = Number(config?.params?.size ?? 10)
+      const msg_scope = String(config?.params?.msg_scope ?? 'all')
+      const rawKeyword = config?.params?.keyword
+      const keyword =
+        rawKeyword !== undefined && String(rawKeyword).length > 0 ? String(rawKeyword) : undefined
+      getCalls.push({ page, size, msg_scope, keyword })
+
+      if (msg_scope === 'all' && keyword === 'old') {
+        staleRequested = true
+        await staleGate
+        return makePayload('stale', page, size)
+      }
+      if (msg_scope === 'c2c') {
+        return makePayload('new', page, size)
+      }
+      return makePayload(`init-p${page}`, page, size)
+    }
+
+    const user = userEvent.setup()
+    const view = renderMessageListPage()
+
+    // 1. 初始加载（scope=all, page=1）
+    await waitFor(() => {
+      expect(view.container.textContent).toContain('msg-init-p1')
+    })
+
+    // 2. 翻到第 2 页
+    await act(async () => {
+      fireEvent.click(view.getByRole('button', { name: '下一页' }))
+    })
+    await waitFor(() => {
+      expect(view.container.textContent).toContain('msg-init-p2')
+    })
+
+    // 3. 旧筛选搜索（keyword=old，scope 仍为 all）→ 慢请求挂起，不等待其返回
+    await user.type(view.getByPlaceholderText('关键词(匹配 payload)'), 'old')
+    await user.click(view.getByRole('button', { name: '查询' }))
+    await waitFor(() => {
+      expect(staleRequested).toBe(true)
+    })
+    // 筛选变更触发的请求必须已重置 page=1
+    expect(getCalls.some((c) => c.msg_scope === 'all' && c.keyword === 'old' && c.page === 1)).toBe(true)
+    expect(getCalls.some((c) => c.msg_scope === 'all' && c.keyword === 'old' && c.page === 2)).toBe(false)
+
+    // 4. 新筛选（scope=c2c）的快请求先返回并渲染
+    const scopeSelect = view.container.querySelector('select') as HTMLSelectElement
+    await user.selectOptions(scopeSelect, 'c2c')
+    await user.click(view.getByRole('button', { name: '查询' }))
+    await waitFor(() => {
+      expect(view.container.textContent).toContain('msg-new')
+    })
+    expect(getCalls.some((c) => c.msg_scope === 'c2c' && c.page === 1)).toBe(true)
+
+    // 5. 旧筛选慢请求此刻才 resolve → 不得覆盖新筛选视图
+    resolveStale(null)
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20))
+    })
+    expect(view.container.textContent).toContain('msg-new')
+    expect(view.container.textContent).not.toContain('msg-stale')
+  })
+
   it('covers copy row JSON action', async () => {
     // Set up mock BEFORE rendering
     const getCalls: MessageListCall[] = []

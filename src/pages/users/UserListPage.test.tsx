@@ -227,4 +227,68 @@ describe('UserListPage flow', () => {
     // 筛选生效后不允许沿用旧页码（page=2 + 新筛选）的请求
     expect(getCalls.some((call) => call.page === 2 && call.keyword === 'alice')).toBe(false)
   })
+
+  // —— ADM-07 补测：排序变更必须把页码重置为 1 ——
+  it('resets to page 1 when sorting changes after paging (ADM-07)', async () => {
+    type ListCall = { page: number; size: number; keyword?: string }
+    const getCalls: ListCall[] = []
+
+    mutableClient.get = async (url: string, config?: { params?: Record<string, unknown> }) => {
+      if (url === '/rbac/me') {
+        return { data: { code: 0, msg: 'ok', payload: { role_id: 1, role_ids: [1], role_name: 'super_admin', permissions: [], menu_paths: [] } } }
+      }
+      if (url === '/user/list') {
+        const page = Number(config?.params?.page ?? 1)
+        const size = Number(config?.params?.size ?? 10)
+        const rawKeyword = config?.params?.keyword
+        const keyword = rawKeyword !== undefined && String(rawKeyword).length > 0 ? String(rawKeyword) : undefined
+        getCalls.push({ page, size, keyword })
+        return {
+          data: {
+            code: 0,
+            msg: 'ok',
+            payload: {
+              items: [userFixture],
+              page,
+              size,
+              total: 25,
+              total_pages: Math.ceil(25 / size),
+            },
+          },
+        }
+      }
+      return { data: { code: 0, msg: 'ok', payload: { items: [], total: 0, page: 1, size: 10 } } }
+    }
+
+    let view: ReturnType<typeof renderPage>
+    await act(async () => { view = renderPage() })
+
+    // 初始加载 page=1
+    await waitFor(() => {
+      expect(getCalls.some((call) => call.page === 1)).toBe(true)
+      expect(view.container.textContent).toContain('Alice')
+    })
+
+    // 先翻到第 2 页（total=25 → 3 页）
+    await act(async () => {
+      fireEvent.click(view.getByRole('button', { name: '下一页' }))
+    })
+    await waitFor(() => {
+      expect(getCalls.some((call) => call.page === 2)).toBe(true)
+    })
+
+    const callsBeforeSort = getCalls.length
+
+    // 点击“账号”列排序表头（客户端排序；排序状态变更必须联动重置页码）
+    await act(async () => {
+      fireEvent.click(view.getByRole('button', { name: '账号' }))
+    })
+
+    // 排序变更后以 page=1 重新发起请求，且不允许沿用 page=2
+    await waitFor(() => {
+      expect(getCalls.length).toBeGreaterThan(callsBeforeSort)
+      expect(getCalls[getCalls.length - 1].page).toBe(1)
+    })
+    expect(getCalls[getCalls.length - 1].keyword).toBeUndefined()
+  })
 })

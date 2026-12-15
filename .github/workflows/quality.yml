@@ -71,6 +71,16 @@ jobs:
       - name: Module boundary gate negative tests (#177)
         run: bun run test:module-boundary
 
+      # ADM-08 关键业务流清单门（imboy#190）：清单缺失（exit 2）、未知 status、
+      # entrypoint 指向不存在/越界的 spec、blocked 未写明缺失环境，任一出现即失败。
+      # --inventory 模式内嵌严格语义，无需再传 --strict。
+      - name: Scenario manifest gate (ADM-08)
+        run: node tests/e2e/scripts/check_scenario_manifest.mjs --inventory tests/e2e/scenarios/business-flows.json
+
+      # 门禁自身的负向测试：缺字段/未知 entrypoint/未知 status/blocked 静默跳过会红。
+      - name: Scenario manifest gate negative tests (ADM-08)
+        run: node --test tests/e2e/scripts/test/check_scenario_manifest.test.mjs
+
   # ----------------------------------------------------------------
   # GOV-V2 NEW-06/07/08 — fail-closed gate, test assurance and ratchet approvals.
   # This adapter complements (does not replace) module-boundary, file-size and security gates.

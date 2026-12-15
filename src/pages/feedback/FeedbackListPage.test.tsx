@@ -2,7 +2,7 @@ import '../../test/setupDom'
 
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, render, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { act } from 'react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { FeedbackListPage } from './FeedbackListPage'
@@ -214,5 +214,57 @@ describe('FeedbackListPage flow', () => {
 
     const firstCall = getCalls.find((c) => c.url === '/feedback/index')
     expect(firstCall?.params).toMatchObject({ page: 1, size: 10 })
+  })
+
+  // —— ADM-04 补测：删除为破坏性操作，必须经 destructive ConfirmDialog 确认 ——
+  it('requires destructive confirmation before deleting feedback (ADM-04)', async () => {
+    const postCalls: Array<{ url: string; body?: Record<string, unknown> }> = []
+
+    mutableClient.get = async (url: string) => {
+      if (url === '/feedback/index') {
+        return makeFeedbackListResponse()
+      }
+      throw new Error(`unexpected GET url: ${url}`)
+    }
+    mutableClient.post = async (url: string, body?: Record<string, unknown>) => {
+      postCalls.push({ url, body })
+      return { data: { code: 0, msg: 'ok', payload: {} } }
+    }
+
+    let view: ReturnType<typeof renderPage>
+    await act(async () => { view = renderPage() })
+
+    await waitFor(() => {
+      expect(view.container.textContent).toContain('this-is-feedback')
+    })
+
+    // 未确认前不触发 mutation（桌面表格与移动端卡片各渲染一份行内按钮，取其一）
+    fireEvent.click(view.getAllByTitle('删除反馈')[0])
+
+    // 弹窗出现：破坏性样式 + 目标标识（内容摘要；Radix portal 挂在 body，须用 body 作用域查询）
+    await waitFor(() => {
+      expect(document.body.textContent).toContain('确认删除反馈')
+    })
+    expect(document.body.textContent).toContain('this-is-feedback')
+    const confirmBtn = view.getByRole('button', { name: '确认删除' }) as HTMLButtonElement
+    expect(confirmBtn.className).toContain('destructive')
+    expect(postCalls.length).toBe(0)
+
+    // 取消 → 不发请求，弹窗关闭
+    fireEvent.click(view.getByRole('button', { name: '取消' }))
+    await waitFor(() => {
+      expect(view.queryByRole('button', { name: '确认删除' })).toBeNull()
+    })
+    expect(postCalls.length).toBe(0)
+
+    // 再次打开并确认 → 恰好一次删除请求，携带目标 feedback_id
+    fireEvent.click(view.getAllByTitle('删除反馈')[0])
+    fireEvent.click(view.getByRole('button', { name: '确认删除' }))
+    await waitFor(() => {
+      expect(postCalls.some((c) => c.url === '/feedback/delete')).toBe(true)
+    })
+    expect(postCalls.length).toBe(1)
+    // EntityId 规范字符串（TSID 严禁经 Number 回转）
+    expect(postCalls[0].body).toMatchObject({ feedback_id: '2001' })
   })
 })

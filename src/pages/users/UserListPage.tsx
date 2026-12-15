@@ -214,6 +214,21 @@ export function UserListPage() {
     setParams({ page: 1, size })
   }
 
+  // ADM-07：排序变更必须把页码重置回 1，避免“第 N 页 + 新排序”的错位视图
+  const handleSortingChange = (
+    updaterOrValue: SortingState | ((old: SortingState) => SortingState)
+  ) => {
+    const next = typeof updaterOrValue === 'function' ? updaterOrValue(sorting) : updaterOrValue
+    if (JSON.stringify(next) === JSON.stringify(sorting)) {
+      setSorting(sorting)
+      return
+    }
+    setSorting(next)
+    if (params.page !== 1) {
+      setParams({ page: 1 })
+    }
+  }
+
   const openUserDrawer = (userId: string | number) => {
     const normalizedUserId = String(userId)
     setDrawerUserId(normalizedUserId)
@@ -390,7 +405,7 @@ export function UserListPage() {
       columnVisibility,
     },
     onRowSelectionChange: setRowSelection,
-    onSortingChange: setSorting,
+    onSortingChange: handleSortingChange,
     onColumnVisibilityChange: setColumnVisibility,
     enableRowSelection: (row) => row.original.status !== -1,
     getRowId: (row) => String(row.id),
