@@ -19,6 +19,7 @@ import { ConfirmDialog, EmptyState, ErrorState, LoadingState } from '@/component
 import { useAdminPermission } from '@/hooks/useAdminPermission'
 import { getErrorMessage } from '@/lib/errorUtils'
 import { t } from '@/i18n'
+import { SystemAnnouncementTargetsEditor } from './SystemAnnouncementTargetsEditor'
 import { WRITE_PERMISSION, validateExternalOrganizationId } from '../api/contracts'
 import {
   bindingExpiryLabel,
@@ -44,6 +45,13 @@ function toApiError(err: unknown): ApiErrorLike | null {
   return err && typeof err === 'object' ? (err as ApiErrorLike) : null
 }
 
+function canConfigureAnnouncement(row: BindingView, now: number): boolean {
+  // The live binding gate allows a pinned, enabled binding without Owner confirmation.
+  return row.organizationId !== null && row.enabled === true &&
+    (row.bindingState === 'confirmed' || row.bindingState === 'pending') &&
+    (row.authorizationExpiresAt === null || Date.parse(row.authorizationExpiresAt) > now)
+}
+
 type PendingAction =
   | { kind: 'confirm'; binding: BindingView }
   | { kind: 'reject'; binding: BindingView }
@@ -53,6 +61,7 @@ type PendingAction =
 
 type SystemBindingPanelProps = {
   systemId: string
+  systemArchived?: boolean
 }
 
 /**
@@ -65,10 +74,13 @@ type SystemBindingPanelProps = {
  *   「拒绝」= GI-13 软解绑（pending 行置 revoked）；
  * - 启停（GI-11）/ 有效期（GI-12）：全部 expected_version CAS。
  */
-export function SystemBindingPanel({ systemId }: SystemBindingPanelProps) {
+export function SystemBindingPanel({ systemId, systemArchived = false }: SystemBindingPanelProps) {
   const queryClient = useQueryClient()
   const { allowed: canWrite } = useAdminPermission({ permission: WRITE_PERMISSION })
   const [pending, setPending] = useState<PendingAction | null>(null)
+  const [announcementScope, setAnnouncementScope] = useState<{
+    systemId: string; externalId: string; organizationId: string
+  } | null>(null)
   const [createOpen, setCreateOpen] = useState(false)
   const [createForm, setCreateForm] = useState({ externalOrganizationId: '' })
   const [actionError, setActionError] = useState<string | null>(null)
@@ -165,6 +177,12 @@ export function SystemBindingPanel({ systemId }: SystemBindingPanelProps) {
   // 到期判定基准（react-hooks/purity 同款豁免位；fallback=最近一次成功 refetch）
   const [mountNowMs] = useState(() => Date.now())
   const nowMs = query.dataUpdatedAt > 0 ? query.dataUpdatedAt : mountNowMs
+  const announcementBinding = rows.find((row) =>
+    announcementScope?.systemId === systemId &&
+    announcementScope.externalId === row.externalOrganizationId &&
+    announcementScope.organizationId === row.organizationId &&
+    canConfigureAnnouncement(row, nowMs),
+  )
 
   const pendingConfirm = pending?.kind === 'confirm' ? pending.binding : null
   const pendingExpires = pending?.kind === 'expires' ? pending.binding : null
@@ -220,6 +238,19 @@ export function SystemBindingPanel({ systemId }: SystemBindingPanelProps) {
                 </TableCell>
                 <TableCell className="font-mono text-xs">{row.confirmedAt || '—'}</TableCell>
                 <TableCell className="space-x-1 text-right">
+                  {row.organizationId !== null && canConfigureAnnouncement(row, nowMs) && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        const organizationId = row.organizationId
+                        if (organizationId === null) return
+                        setAnnouncementScope({ systemId, externalId: row.externalOrganizationId, organizationId })
+                      }}
+                    >
+                      {t('ent.integration.announcementTargets.legend')}
+                    </Button>
+                  )}
                   {row.bindingState === 'pending' && (
                     <>
                       <Button
@@ -327,6 +358,28 @@ export function SystemBindingPanel({ systemId }: SystemBindingPanelProps) {
         )}
         {body}
       </CardContent>
+
+      <Dialog open={announcementBinding !== undefined} onOpenChange={(open) => {
+        if (!open) setAnnouncementScope(null)
+      }}>
+        <DialogContent className="max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>{t('ent.integration.announcementTargets.dialogTitle')}</DialogTitle>
+            <DialogDescription>
+              {announcementBinding?.orgDisplayName || announcementBinding?.organizationId}
+            </DialogDescription>
+          </DialogHeader>
+          {announcementBinding?.organizationId && (
+            <SystemAnnouncementTargetsEditor
+              key={`${systemId}:${announcementBinding.organizationId}`}
+              systemId={systemId}
+              organizationId={announcementBinding.organizationId}
+              organizationLabel={announcementBinding.orgDisplayName || t('ent.integration.announcementTargets.organizationFallback')}
+              canWrite={canWrite && !systemArchived}
+            />
+          )}
+        </DialogContent>
+      </Dialog>
 
       {/* 发起绑定（GI-14★ delta 候选；后端未实现 → 诚实失败） */}
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>

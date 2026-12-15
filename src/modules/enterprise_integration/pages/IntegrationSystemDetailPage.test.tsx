@@ -23,7 +23,7 @@
  */
 import '../../../test/setupDom'
 
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, render, waitFor, type RenderResult } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -88,10 +88,10 @@ function envelope(payload: unknown) {
   return { data: { code: 0, msg: 'ok', payload } }
 }
 
-function stubClientGet() {
+function stubClientGet(permissions = RBAC_PROFILE.permissions, bindings: unknown[] = []) {
   mutableClient.get = ((url: string) => {
     const u = String(url)
-    if (u === '/rbac/me') return Promise.resolve(envelope(RBAC_PROFILE))
+    if (u === '/rbac/me') return Promise.resolve(envelope({ ...RBAC_PROFILE, permissions }))
     if (u.endsWith(`/enterprise/integration/systems/${SYS_ID}`)) {
       return Promise.resolve(envelope(SYSTEM_DETAIL))
     }
@@ -99,7 +99,7 @@ function stubClientGet() {
       return Promise.resolve(envelope([KEY_ROW]))
     }
     if (u.includes('/enterprise/integration/bindings')) {
-      return Promise.resolve(envelope({ list: [], total: 0, page: 1, size: 10, total_page: 1 }))
+      return Promise.resolve(envelope({ items: bindings, total: bindings.length, page: 1, size: 10 }))
     }
     if (u.includes('/webhook')) {
       return Promise.resolve(envelope({ list: [], total: 0 }))
@@ -171,6 +171,28 @@ afterEach(() => {
   mutableClient.get = realGet
   globalThis.fetch = realFetch
   clearAllSecrets()
+})
+
+it('已绑定且启用的来源可配置公告，Owner 确认无需前置', async () => {
+  stubClientGet(RBAC_PROFILE.permissions, [{
+    system_id: SYS_ID,
+    external_organization_id: 'active-bound',
+    organization_id: '123',
+    org_display_name: '已绑定企业',
+    binding_state: 'pending',
+    enabled: true,
+  }, {
+    system_id: SYS_ID,
+    external_organization_id: 'expired-bound',
+    organization_id: '124',
+    org_display_name: '已过期企业',
+    binding_state: 'pending',
+    authorization_expires_at: '2000-01-01T00:00:00Z',
+    enabled: true,
+  }])
+  const view = renderDetailAt(`/enterprise/integration-systems/${SYS_ID}`)
+  await view.findByText('已绑定企业')
+  expect(view.getAllByRole('button', { name: '公告目标', exact: true })).toHaveLength(1)
 })
 
 describe('IntegrationSystemDetailPage ?reveal= 消费链（S3b 根因定位）', () => {
@@ -306,5 +328,41 @@ describe('IntegrationSystemDetailPage ?reveal= 消费链（S3b 根因定位）',
       expect(second.getByTestId('secret-once-panel')).toBeTruthy()
     })
     expect(second.getByTestId('secret-once-value').textContent).toContain(ONCE_PLAINTEXT)
+  })
+})
+
+
+describe('IntegrationSystemDetailPage configuration permissions', () => {
+  it('显示系统配置版本并限制只读账号的配置操作', async () => {
+    stubClientGet(['enterprise_business:read'])
+    const view = renderDetailAt(`/enterprise/integration-systems/${SYS_ID}`)
+    await waitForPageMounted(view)
+    expect(await view.findByText('configuration_version: 1')).toBeTruthy()
+    const controls = view.getAllByTestId(/^integration-status-to-/)
+    expect(controls.length).toBeGreaterThan(0)
+    for (const control of controls) {
+      expect((control as HTMLButtonElement).disabled).toBe(true)
+    }
+  })
+
+  it('使用打开页面时的配置版本；收到冲突时不会自动重写', async () => {
+    const post = spyOn(client, 'post').mockRejectedValue(
+      Object.assign(new Error('version_conflict'), { code: 409, msg: 'version_conflict' }),
+    )
+    try {
+      const view = renderDetailAt(`/enterprise/integration-systems/${SYS_ID}`)
+      const active = await view.findByTestId('integration-status-to-active')
+      await waitFor(() => expect((active as HTMLButtonElement).disabled).toBe(false))
+      const user = userEvent.setup()
+      await user.click(active)
+      await user.click(await view.findByRole('button', { name: '确认执行' }))
+      await waitFor(() => expect(view.getByTestId('integration-status-action-error')).toBeTruthy())
+      expect(view.getByTestId('integration-status-action-error').textContent).toContain('version_conflict')
+      expect(post).toHaveBeenCalledTimes(1)
+      expect(post.mock.calls[0]?.[1]).toEqual({ status: 'active', expected_version: 1 })
+      expect(view.getByText('configuration_version: 1')).toBeTruthy()
+    } finally {
+      post.mockRestore()
+    }
   })
 })
