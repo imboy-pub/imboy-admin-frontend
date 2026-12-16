@@ -73,8 +73,6 @@ const BACKEND_BINDING_COLUMNS = [
   'confirmed_at',
   'authorization_expires_at',
   'configuration_version',
-  'requested_at',
-  'created_by_adm_user_id',
 ] as const
 
 /**
@@ -89,6 +87,7 @@ const ADMIN_DERIVED_KEYS = [
   'system_id',
   'org_display_name',
   'binding_state',
+  'requested_at',
 ] as const
 
 // ---------------------------------------------------------------------------
@@ -118,13 +117,10 @@ const BACKEND_WEBHOOK_CONFIG_COLUMNS = [
   'created_at',
   'updated_at',
   'configuration_version',
-  'system_display_name',
-  'system_name',
-  'system_status',
 ] as const
 
-/** Admin webhook 派生投影键（INT03：草案 `system` 包裹未实现，移除派生登记）。 */
-const ADMIN_WEBHOOK_DERIVED_KEYS = [] as const
+/** 系统展示字段由 webhook 仓储 JOIN 投影，不是 webhook_config 的存储列。 */
+const ADMIN_WEBHOOK_DERIVED_KEYS = ['system_display_name', 'system_name', 'system_status'] as const
 
 // ---------------------------------------------------------------------------
 // 后端真源定位（BE01 迁移落库前 skip；落库后自动激活）
@@ -132,25 +128,26 @@ const ADMIN_WEBHOOK_DERIVED_KEYS = [] as const
 
 const BACKEND_REPO_DIR = resolve(process.env.IMBOY_INTEGRATION_REPO_DIR || '../imboy')
 
-/** 在后端仓内定位迁移文件（迁移目录约定：apps/db_migrate/upgrade，按表名匹配）。 */
+/** 按当前或旧版目录定位建表迁移，避免列名出现在下迁移或仅出现在后续 ALTER 中。 */
 function findBackendMigrationFile(tableName: string): string | null {
-  const candidates = [join(BACKEND_REPO_DIR, 'apps', 'db_migrate', 'upgrade')]
-  for (const dir of candidates) {
+  const createTable = new RegExp(`CREATE\\s+TABLE\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?(?:public\\.)?${tableName}\\s*\\(`, 'i')
+  const modern = join(BACKEND_REPO_DIR, 'priv', 'migrations')
+  const legacy = join(BACKEND_REPO_DIR, 'apps', 'db_migrate', 'upgrade')
+  for (const dir of [modern, legacy]) {
     if (!existsSync(dir)) continue
-    try {
-      const hit = readdirSync(dir)
-        .filter((name) => name.includes(tableName))
-        .sort()
-      if (hit.length > 0) return join(dir, hit[hit.length - 1]!)
-    } catch {
-      return null
+    for (const name of readdirSync(dir).sort()) {
+      if (!(dir === modern ? name.endsWith('.up.sql') : name.endsWith('.sql'))) continue
+      const path = join(dir, name)
+      if (createTable.test(readFileSync(path, 'utf8'))) return path
     }
   }
   return null
 }
 
 const systemMigrationFile = findBackendMigrationFile('enterprise_integration_system')
+const accessKeyMigrationFile = findBackendMigrationFile('enterprise_integration_access_key') ?? systemMigrationFile
 const bindingMigrationFile = findBackendMigrationFile('enterprise_integration_org_binding')
+const bindingLifecycleFile = join(BACKEND_REPO_DIR, 'priv', 'migrations', '00000302_integration_binding_lifecycle.up.sql')
 const webhookMigrationFile = findBackendMigrationFile('enterprise_webhook_config')
 const backendMigrationRequired = process.env.IMBOY_CROSS_REPO_REQUIRED === '1'
 const skipBackendSql = systemMigrationFile === null && !backendMigrationRequired
@@ -244,7 +241,7 @@ describe('ENT-INT-X 集成治理域字段一致性（两侧静态契约比对 + 
     })
 
     it('登记的 access_key 元数据列全部出现在 BE01 迁移 SQL 文本中', () => {
-      const sqlText = readFileSync(systemMigrationFile!, 'utf8')
+      const sqlText = readFileSync(accessKeyMigrationFile!, 'utf8')
       const missing = BACKEND_ACCESS_KEY_META_COLUMNS.filter(
         (key) => !new RegExp(`(^|[^a-z_])${key}([^a-z_]|$)`).test(sqlText),
       )
@@ -253,7 +250,10 @@ describe('ENT-INT-X 集成治理域字段一致性（两侧静态契约比对 + 
 
     describe.skipIf(skipBindingSql)('绑定表真源文本绑定（BE02 迁移落库后自动激活）', () => {
       it('登记的 binding 列全部出现在 BE02 迁移 SQL 文本中', () => {
-        const sqlText = readFileSync(bindingMigrationFile!, 'utf8')
+        const lifecycle = existsSync(bindingLifecycleFile) ? readFileSync(bindingLifecycleFile, 'utf8') : ''
+        const sqlText = readFileSync(bindingMigrationFile!, 'utf8') + '\n' + lifecycle
+        const bindingRepo = readFileSync(join(BACKEND_REPO_DIR, 'src', 'repo', 'enterprise_integration_org_binding_repo.erl'), 'utf8')
+        expect(bindingRepo).toMatch(/b\.created_at\s+AS\s+requested_at/)
         const missing = BACKEND_BINDING_COLUMNS.filter(
           (key) => !new RegExp(`(^|[^a-z_])${key}([^a-z_]|$)`).test(sqlText),
         )
@@ -268,6 +268,10 @@ describe('ENT-INT-X 集成治理域字段一致性（两侧静态契约比对 + 
           (key) => !new RegExp(`(^|[^a-z_])${key}([^a-z_]|$)`).test(sqlText),
         )
         expect(missing, `webhook_config 列漂移：${missing.join(', ')}`).toEqual([])
+        const webhookRepo = readFileSync(join(BACKEND_REPO_DIR, 'src', 'repo', 'enterprise_webhook_config_repo.erl'), 'utf8')
+        for (const key of ADMIN_WEBHOOK_DERIVED_KEYS) {
+          expect(webhookRepo).toMatch(new RegExp(`\\bAS\\s+${key}\\b`))
+        }
       })
     })
   })
