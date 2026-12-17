@@ -11,7 +11,6 @@ import { classifyGovernanceFailure, governanceFailureMessage, type ApiErrorLike 
 import { getApplicationDetail, type GovernanceScope } from '../api/public'
 import { ApplicationGovernanceCard } from '../components/ApplicationGovernanceCard'
 import { AuditTrailPanel } from '../components/AuditTrailPanel'
-import { CredentialPanel } from '../components/CredentialPanel'
 import { IdentityPanel } from '../components/IdentityPanel'
 
 function toApiError(err: unknown): ApiErrorLike | null {
@@ -22,7 +21,9 @@ function toApiError(err: unknown): ApiErrorLike | null {
  * Admin 企业应用治理 — Application 详情（`/enterprise/applications/:id`）。
  *
  * 组织作用域从 URL 查询串取（`?org_id=`），避免把一个应用的治理页跨组织复用。
- * 组合：生命周期 → credential（secret 一次性）→ 审计（before/after）。
+ * 组合：生命周期 → 身份映射 → 审计（before/after）。
+ * 应用凭据入口已随内部 API 统一到系统级凭证（ibs_）退役（R10/R11），此处不再提供
+ * 旧 application credential 的签发 / 轮换 / 撤销界面。
  */
 export function EnterpriseApplicationDetailPage() {
   const params = useParams<{ id: string }>()
@@ -100,7 +101,6 @@ export function EnterpriseApplicationDetailPage() {
 
           <ApplicationGovernanceCard scope={scope} detail={detail} onRefresh={refetch} />
           <IdentityPanel scope={scope} applicationArchived={detail.status === 'archived'} />
-          <CredentialPanel scope={scope} applicationArchived={detail.status === 'archived'} />
           <AuditTrailPanel scope={scope} />
         </>
       )}

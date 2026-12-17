@@ -66,7 +66,7 @@ export const ACCESS_KEY_STATUSES = ['active', 'revoked', 'expired'] as const
 export type AccessKeyStatus = (typeof ACCESS_KEY_STATUSES)[number]
 
 /**
- * 接入密钥元数据白名单（合同 §A.1 GI-05：键集 = CREDENTIAL_SAFE_KEYS 逐字，
+ * 接入密钥元数据白名单（合同 §A.1 GI-05：仅密钥元数据键，
  * **无 secret、无 digest、无 secret_sha256**——digest 在禁表）。
  */
 export const ACCESS_KEY_SAFE_KEYS = [

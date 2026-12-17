@@ -136,4 +136,18 @@ describe('FULL-04 认证域边界（Admin 不接管 OA/Application 凭证）', (
       expect(code).not.toContain('XMLHttpRequest')
     }
   })
+
+  it('R11：应用凭据旧入口已移除（无 CredentialPanel 组件 / 详情页不挂载 / 服务层无凭证写面）', () => {
+    expect(moduleFiles.some((path) => path.endsWith('CredentialPanel.tsx'))).toBe(false)
+    const detail = read('modules/enterprise_apps/pages/EnterpriseApplicationDetailPage.tsx')
+    expect(detail).not.toContain('CredentialPanel')
+    const service = read('modules/enterprise_apps/api/public.ts')
+    for (const fn of ['listCredentials', 'issueCredential', 'rotateCredential', 'revokeCredential']) {
+      expect(service).not.toContain(`export async function ${fn}`)
+    }
+    const contracts = read('modules/enterprise_apps/api/contracts.ts')
+    for (const fn of ['credentials:', 'issueCredential:', 'rotateCredential:', 'revokeCredential:']) {
+      expect(contracts).not.toContain(fn)
+    }
+  })
 })

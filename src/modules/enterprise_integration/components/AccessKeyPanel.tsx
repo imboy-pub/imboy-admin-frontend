@@ -66,7 +66,7 @@ export function AccessKeyPanel({ systemId, systemArchived }: AccessKeyPanelProps
   const [activeWindow, setActiveWindow] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   // 到期判定基准（react-hooks/purity：Date.now() 是渲染不纯来源，移入 useState
-  // 惰性初始化豁免位；fallback now = 最近一次成功 refetch 时刻，对齐 CredentialPanel）。
+  // 惰性初始化豁免位；fallback now = 最近一次成功 refetch 时刻）。
   const [mountNowMs] = useState(() => Date.now())
 
   const queryKey = useMemo(() => ['enterprise_integration', 'keys', systemId], [systemId])

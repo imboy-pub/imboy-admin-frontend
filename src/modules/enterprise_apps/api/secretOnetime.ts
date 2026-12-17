@@ -1,8 +1,8 @@
 /**
- * Secret 一次性展示仓（Admin 企业应用治理面）。
+ * Secret 一次性展示仓（Admin 企业集成治理面共享）。
  *
  * 合同（plan-full §3.2 / §7「secret only-once、无 secret hydration」）：
- *  1. credential 的明文 secret **只在**「签发 / 轮换」响应里出现过一次；
+ *  1. 系统接入密钥的明文 secret **只在**「创建 / 签发 / 轮换」响应里出现过一次；
  *     列表 / 详情 / 审计 / 投递任何读面都不含 secret（由 `assertNoSecretFields` 熔断）。
  *  2. 本仓是**纯内存**（module scope），**绝不**写入 localStorage / sessionStorage /
  *     IndexedDB / cookie / URL / React Query 缓存 —— 页面刷新后仓为空，
@@ -139,6 +139,6 @@ export function armedWindowCount(): number {
 /** 脱敏展示：只保留前缀，永不回显全量 secret。 */
 export function maskSecretPrefix(credentialPrefix: string): string {
   const prefix = normalizeId(credentialPrefix)
-  if (prefix.length === 0) return 'ib_int_****'
+  if (prefix.length === 0) return '****'
   return `${prefix}****`
 }

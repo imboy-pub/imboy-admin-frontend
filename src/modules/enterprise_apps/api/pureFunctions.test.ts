@@ -3,16 +3,16 @@
  *
  * 本文件是 brief 三条硬要求的**主证据**：
  *  A. secret only-once 与「无 secret hydration」：
- *     - 读面投影的键集合被逐键钉死（`credential` 视图在**类型层面**没有 secret）；
+ *     - 读面投影的键集合被逐键钉死（投递视图无 payload；凭证写面已退役）；
  *     - 任何带 secret/digest 键的响应 → `assertNoSecretFields` 抛错；
  *     - 投递面带 payload/body 键 → `assertNoPayloadFields` 抛错；
- *     - 签发响应里的 digest 家族（除 `secret` 外）一律熔断。
+ *     - digest 家族键一律熔断。
  *  B. RBAC 越权负例（纯函数闸门）：无 write 权限时 `assertWriteAllowed` 抛错。
  *  C. 审计 before/after：只对白名单字段产出 diff，且空变更不产出噪声。
  */
 import { describe, expect, it } from 'bun:test'
 import { APPLICATION_STATUS_LABELS, AUDIT_ACTION_LABELS, READ_PERMISSION, WRITE_PERMISSION, auditActionLabel } from './contracts'
-import { applicationStatusLabel, assertStatusTransition, assertWriteAllowed, buildAuditDiff, canReadGovernance, canWriteGovernance, classifyGovernanceFailure, credentialExpiryLabel, credentialExpiryState, formatRate, governanceFailureMessage, hasPermission, lastUsedLabel, nextAllowedStatuses, parseRedirectUris, toApplicationDetailFromPayload, toApplicationPage, toApplicationStatus, toApplicationSummary, toAuditEntry, toAuditList, toCredentialMeta, toCredentialMetaList, toDeliveryList, toDeliveryRow, toDeliveryStats, toIdentityList, toIssuedCredentialOnce } from './pureFunctions'
+import { applicationStatusLabel, assertStatusTransition, assertWriteAllowed, buildAuditDiff, canReadGovernance, canWriteGovernance, classifyGovernanceFailure, formatRate, governanceFailureMessage, hasPermission, nextAllowedStatuses, parseRedirectUris, toApplicationDetailFromPayload, toApplicationPage, toApplicationStatus, toApplicationSummary, toAuditEntry, toAuditList, toDeliveryList, toDeliveryRow, toDeliveryStats, toIdentityList } from './pureFunctions'
 import { assertNoPayloadFields, assertNoSecretFields, collectForbiddenKeys, collectStringValues } from './guards'
 
 const ORG = '1234567890123456789'
@@ -38,11 +38,11 @@ describe('A. 熔断守卫（secret / digest / payload 不得进入读面）', ()
   })
 
   it('读面响应带 secret → 抛错（不静默渲染）', () => {
-    expect(() => assertNoSecretFields({ id: CRED, secret: 'ib_int_x.y' }, 'credentials')).toThrow(
+    expect(() => assertNoSecretFields({ id: CRED, secret: 'synthetic-secret' }, 'read')).toThrow(
       /禁止的 secret\/digest 字段/
     )
-    expect(() => assertNoSecretFields({ items: [{ id: CRED, credential_secret: 'z' }] }, 'credentials')).toThrow()
-    expect(() => assertNoSecretFields({ items: [{ id: CRED, sha256_digest: 'd' }] }, 'credentials')).toThrow()
+    expect(() => assertNoSecretFields({ items: [{ id: CRED, credential_secret: 'z' }] }, 'read')).toThrow()
+    expect(() => assertNoSecretFields({ items: [{ id: CRED, sha256_digest: 'd' }] }, 'read')).toThrow()
   })
 
   it('读面响应带 hash/token 家族也熔断（digest 回显的等价形态）', () => {
@@ -51,18 +51,18 @@ describe('A. 熔断守卫（secret / digest / payload 不得进入读面）', ()
     }
   })
 
-  it('干净的 credential 元数据响应通过熔断', () => {
+  it('干净的治理读面响应通过熔断', () => {
     expect(() =>
-      assertNoSecretFields({ id: CRED, credential_prefix: 'ib_int_abc', status: 'active' }, 'credentials')
+      assertNoSecretFields({ id: CRED, status: 'active', version: 1 }, 'read')
     ).not.toThrow()
   })
 
-  it('签发响应：豁免 `secret` 本身，但 digest 家族仍熔断', () => {
+  it('签发豁免模式仍熔断 digest 家族（共享守卫语义）', () => {
     expect(() =>
-      assertNoSecretFields({ credential: { id: CRED }, secret: 'ib_int_a.b' }, 'issue', true)
+      assertNoSecretFields({ id: CRED, secret: 'synthetic-value' }, 'issue', true)
     ).not.toThrow()
     expect(() =>
-      assertNoSecretFields({ credential: { id: CRED }, secret: 'x', secret_digest: 'y' }, 'issue', true)
+      assertNoSecretFields({ id: CRED, secret: 'x', secret_digest: 'y' }, 'issue', true)
     ).toThrow()
   })
 
@@ -135,54 +135,6 @@ describe('B. 白名单投影（视图键集合被钉死，无隐式 hydration）
     // '*' 与未登记 scope 被丢弃（不猜测、不透传）
     expect('scopes' in item).toBe(false)
     expect(page.total).toBe(1)
-  })
-
-  it('credential 视图的键集合恰为白名单（**没有** secret / digest 任何形态）', () => {
-    const meta = toCredentialMeta({
-      id: CRED,
-      credential_prefix: 'ib_int_abc',
-      status: 'active',
-      created_at: 'T1',
-      expires_at: 'T9',
-      last_used_at: 'T5',
-      revoked_at: '',
-      version: 2,
-      secret: 'SHOULD-NOT-APPEAR',
-      secret_digest: 'SHOULD-NOT-APPEAR',
-    })
-    expect(meta).not.toBeNull()
-    expect(Object.keys(meta!).sort()).toEqual([
-      'createdAt',
-      'expiresAt',
-      'id',
-      'lastUsedAt',
-      'prefix',
-      'revokedAt',
-      'status',
-      'version',
-    ])
-    expect(JSON.stringify(meta)).not.toContain('SHOULD-NOT-APPEAR')
-  })
-
-  it('credential 列表丢弃无 id 的行（不渲染空壳）', () => {
-    expect(toCredentialMetaList([{ id: CRED }, { nope: 1 }, null]).length).toBe(1)
-  })
-
-  it('到期状态派生：已撤销 / 已过期 / 有效 / 无到期 / 未识别 五态', () => {
-    const now = Date.parse('2026-09-22T00:00:00Z')
-    expect(credentialExpiryState({ status: 'revoked', expiresAt: '2030-01-01T00:00:00Z' }, now)).toBe('revoked')
-    expect(credentialExpiryState({ status: 'active', expiresAt: '2020-01-01T00:00:00Z' }, now)).toBe('expired')
-    expect(credentialExpiryState({ status: 'active', expiresAt: '2030-01-01T00:00:00Z' }, now)).toBe('active')
-    expect(credentialExpiryState({ status: 'active', expiresAt: '' }, now)).toBe('noExpiry')
-    expect(credentialExpiryState({ status: 'active', expiresAt: 'not-a-date' }, now)).toBe('unknown')
-    expect(credentialExpiryState({ status: 'unknown', expiresAt: '' }, now)).toBe('unknown')
-    expect(credentialExpiryLabel('expired')).toBe('已过期')
-    expect(credentialExpiryLabel('noExpiry')).toBe('有效（无到期）')
-  })
-
-  it('last-used 空值不伪造成「刚刚」', () => {
-    expect(lastUsedLabel('')).toBe('从未使用')
-    expect(lastUsedLabel('2026-09-22 10:00:00')).toBe('2026-09-22 10:00:00')
   })
 
   it('投递行视图键集合恰为元数据白名单（**无** payload 字段）', () => {
@@ -330,32 +282,6 @@ describe('C. 语义判定（生命周期 / scope / CAS / 审计 diff）', () => 
 })
 
 // ---------------------------------------------------------------------------
-// D. 签发响应的唯一允许形状
-// ---------------------------------------------------------------------------
-
-describe('D. 签发 / 轮换响应形状（唯一携带 secret 的响应）', () => {
-  it('接受 {credential:{...}, secret} 与扁平 {id, secret} 两种形状', () => {
-    const wrapped = toIssuedCredentialOnce(
-      { credential: { id: CRED, credential_prefix: 'ib_int_a' }, secret: 'ib_int_a.S' },
-      'issue'
-    )
-    expect(wrapped.credential.id).toBe(CRED)
-    expect(wrapped.secret).toBe('ib_int_a.S')
-    const flat = toIssuedCredentialOnce({ id: CRED, credential_prefix: 'ib_int_a', secret: 'ib_int_a.S' }, 'issue')
-    expect(flat.credential.id).toBe(CRED)
-  })
-
-  it('缺少 secret / 缺少 id / 带 digest → 抛错（fail-loud）', () => {
-    expect(() => toIssuedCredentialOnce({ credential: { id: CRED } }, 'issue')).toThrow(/缺少一次性 secret/)
-    expect(() => toIssuedCredentialOnce({ secret: 'x' }, 'issue')).toThrow(/缺少 credential id/)
-    expect(() => toIssuedCredentialOnce(null, 'issue')).toThrow(/形状非法/)
-    expect(() =>
-      toIssuedCredentialOnce({ credential: { id: CRED }, secret: 'x', token_digest: 'd' }, 'issue')
-    ).toThrow(/禁止的 secret\/digest 字段/)
-  })
-})
-
-// ---------------------------------------------------------------------------
 // E. 失败分类
 // ---------------------------------------------------------------------------
 
@@ -398,7 +324,7 @@ describe('E. 失败分类（含未接线诚实失败）', () => {
     )
     expect(governanceFailureMessage('contractViolation')).toContain('熔断')
     // 前端权限闸门抛出的错误按 forbidden 呈现（否则会被 unknown 文案掩盖）
-    expect(classifyGovernanceFailure(new Error('缺少 enterprise_business:write 权限，拒绝执行：issue_credential'))).toBe(
+    expect(classifyGovernanceFailure(new Error('缺少 enterprise_business:write 权限，拒绝执行：create_application'))).toBe(
       'forbidden'
     )
   })
@@ -442,9 +368,9 @@ describe('F. RBAC 纯闸门（UI 隐藏之外的第二道锁）', () => {
   })
 
   it('assertWriteAllowed：只读 / 无权限一律抛错（fail-closed，不依赖 UI 隐藏）', () => {
-    expect(() => assertWriteAllowed(FULL_PERMS, 'issue_credential')).not.toThrow()
-    expect(() => assertWriteAllowed(READONLY_PERMS, 'issue_credential')).toThrow(new RegExp(WRITE_PERMISSION))
-    expect(() => assertWriteAllowed(NO_PERMS, 'revoke_credential')).toThrow(/拒绝执行/)
+    expect(() => assertWriteAllowed(FULL_PERMS, 'create_application')).not.toThrow()
+    expect(() => assertWriteAllowed(READONLY_PERMS, 'create_application')).toThrow(new RegExp(WRITE_PERMISSION))
+    expect(() => assertWriteAllowed(NO_PERMS, 'change_application_status')).toThrow(/拒绝执行/)
     expect(() => assertWriteAllowed(['enterprise_business:read', '*'], 'issue_grant')).toThrow()
   })
 

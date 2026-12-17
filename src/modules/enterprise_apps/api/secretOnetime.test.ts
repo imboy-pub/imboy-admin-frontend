@@ -58,7 +58,7 @@ beforeEach(() => {
 describe('secret only-once 仓语义', () => {
   it('armOnce → readOnce 可读出；windowId 单调递增', () => {
     const first = armOnce({ credentialId: 'c1', credentialPrefix: 'pfx-synthetic', secret: SECRET, mode: 'issue' })
-    const second = armOnce({ credentialId: 'c2', credentialPrefix: 'ib_int_other', secret: 'S2', mode: 'issue' })
+    const second = armOnce({ credentialId: 'c2', credentialPrefix: 'pfx-other', secret: 'S2', mode: 'issue' })
     expect(first).toBeGreaterThan(0)
     expect(second).toBeGreaterThan(first)
     expect(readOnce('c1')!.secret).toBe(SECRET)
@@ -108,7 +108,7 @@ describe('secret only-once 仓语义', () => {
 
   it('脱敏前缀永不回显全量 secret', () => {
     expect(maskSecretPrefix('pfx-synthetic')).toBe('pfx-synthetic****')
-    expect(maskSecretPrefix('')).toBe('ib_int_****')
+    expect(maskSecretPrefix('')).toBe('****')
     expect(maskSecretPrefix('pfx-synthetic')).not.toContain(SECRET)
   })
 
@@ -165,7 +165,8 @@ describe('无 secret hydration — 源码扫描（硬约束）', () => {
     const code = stripComments(readSource(join(API_ROOT, 'public.ts')))
     const verbs = code.match(/client\.(get|post|put|patch|delete)\b/g) ?? []
     const endpoints = code.match(/ENDPOINTS\.\w+/g) ?? []
-    expect(verbs.length).toBeGreaterThanOrEqual(13)
+    // 应用凭证写面退役后保留 A-01/02/03/12/13/14/15/16/17/18 共 10 个调用点
+    expect(verbs.length).toBeGreaterThanOrEqual(10)
     // 每个调用点都是一条 ENPOINTS.* 实参（无第二套路径真源）
     expect(endpoints.length).toBeGreaterThanOrEqual(verbs.length)
     // 不存在以 '/' 开头的路径字面量（唯一真源是 contracts.ENTERPRISE_APPS_BASE）
@@ -191,14 +192,18 @@ describe('无 secret hydration — 源码扫描（硬约束）', () => {
     expect(code).toContain('const windows = new Map')
   })
 
-  it('签发/轮换服务只返回 windowId（secret 不作为返回值字段外泄）', () => {
+  it('应用凭据写面已退役（public.ts 不再导出签发/轮换/撤销/列表）', () => {
     const code = readSource(join(API_ROOT, 'public.ts'))
-    // 返回值类型必须是 {credential, windowId}，不得回传 secret 本体
-    expect(code).toContain('export type IssueCredentialResult = {')
-    expect(code).toContain('windowId: number')
-    const resultBlocks = code.match(/IssueCredentialResult = \{[\s\S]*?\}/g) ?? []
-    expect(resultBlocks.length).toBe(1)
-    expect(resultBlocks[0]!).not.toContain('secret: string')
+    for (const name of [
+      'listCredentials',
+      'issueCredential',
+      'rotateCredential',
+      'revokeCredential',
+      'ENDPOINTS.credentials',
+    ]) {
+      expect(code).not.toContain(name)
+    }
+    expect(readSource(join(API_ROOT, 'contracts.ts'))).not.toContain('/credentials')
   })
 
   it('明文渲染点唯一：`data-testid="secret-once-value"` 只出现在 SecretOncePanel', () => {
@@ -206,12 +211,12 @@ describe('无 secret hydration — 源码扫描（硬约束）', () => {
     expect(renderers.map((path) => path.split('/').pop())).toEqual(['SecretOncePanel.tsx'])
   })
 
-  it('readOnce 的调用者被冻结为 2 处（定义处 + 展示面板 + 销毁后的一次空判定）', () => {
+  it('readOnce 的调用者被冻结为 1 处（展示面板；模块内不再有应用凭证面板）', () => {
     const callers = moduleFiles
       .filter((path) => !path.endsWith('secretOnetime.ts'))
       .filter((path) => stripComments(readSource(path)).includes('readOnce('))
       .map((path) => path.split('/').pop()!)
       .sort()
-    expect(callers).toEqual(['CredentialPanel.tsx', 'SecretOncePanel.tsx'])
+    expect(callers).toEqual(['SecretOncePanel.tsx'])
   })
 })

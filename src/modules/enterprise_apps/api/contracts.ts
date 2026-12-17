@@ -38,7 +38,11 @@ export const WRITE_PERMISSION = 'enterprise_business:write'
  */
 export const GOVERNANCE_BACKEND_WIRED = true
 
-/** Application 生命周期（plan-full §3.1）。 */
+/**
+ * Application 生命周期（plan-full §3.1）。
+ * 应用凭证（application credential）生命周期已退役：内部 API 统一使用 `ibs_`
+ * 系统级凭据，本治理面不再暴露 application credential 端点。
+ */
 export const APPLICATION_STATUSES = ['draft', 'active', 'disabled', 'archived'] as const
 export type ApplicationStatus = (typeof APPLICATION_STATUSES)[number]
 
@@ -56,10 +60,6 @@ export const STATUS_TRANSITIONS: Record<ApplicationStatus, readonly ApplicationS
   disabled: ['active', 'archived'],
   archived: [],
 }
-
-/** credential 状态（含到期呈现）。 */
-export const CREDENTIAL_STATUSES = ['active', 'revoked', 'expired'] as const
-export type CredentialStatus = (typeof CREDENTIAL_STATUSES)[number]
 
 /**
  * 投递列表允许出现的**元数据**字段白名单。
@@ -83,19 +83,7 @@ export const DELIVERY_SAFE_KEYS = [
   'terminal_at',
 ] as const
 
-/** credential 元数据白名单（**无 secret / 无 digest**）。 */
-export const CREDENTIAL_SAFE_KEYS = [
-  'id',
-  'credential_prefix',
-  'status',
-  'created_at',
-  'expires_at',
-  'last_used_at',
-  'revoked_at',
-  'version',
-] as const
-
-/** 审计条目白名单（before/after 只允许这些业务字段进 diff）。 */
+/** 审计条目白名单（before/after 只允许这些业务字段进 diff；保留历史凭证审计字段）。 */
 export const AUDIT_DIFF_FIELDS = [
   'status',
   'expires_at',
@@ -107,9 +95,10 @@ export const AUDIT_DIFF_FIELDS = [
 export const AUDIT_ACTION_LABELS: Record<string, string> = {
   application_created: '创建应用',
   application_status_changed: '生命周期变更',
-  credential_issued: '签发凭证',
-  credential_rotated: '轮换凭证',
-  credential_revoked: '撤销凭证',
+  // 历史审计动作：R10 起不再产生新记录，但既有 before/after 审计仍需可读。
+  credential_issued: '签发凭证（历史）',
+  credential_rotated: '轮换凭证（历史）',
+  credential_revoked: '撤销凭证（历史）',
 }
 
 export function auditActionLabel(action: string): string {
@@ -171,14 +160,8 @@ function appPath(organizationId: EntityId, applicationId?: EntityId): string {
   return `${base}/${requirePathId(applicationId, 'application_id')}`
 }
 
-function credentialPath(organizationId: EntityId, applicationId: EntityId, credentialId?: EntityId): string {
-  const base = `${appPath(organizationId, applicationId)}/credentials`
-  if (credentialId === undefined) return base
-  return `${base}/${requirePathId(credentialId, 'credential_id')}`
-}
-
 /**
- * 冻结合同表：A-01..A-14（checkpoint §0.5）。
+ * 冻结合同表：A-01..A-18（应用治理；不含已退役的 A-05..A-08 应用凭证端点）。
  * 单测逐条断言字符串，防止路径漂移。
  */
 export const ENDPOINTS = {
@@ -189,19 +172,6 @@ export const ENDPOINTS = {
   applicationDetail: (orgId: EntityId, appId: EntityId) => appPath(orgId, appId),
   /** A-03 生命周期迁移 */
   applicationStatus: (orgId: EntityId, appId: EntityId) => `${appPath(orgId, appId)}/status`,
-
-  /** A-05 credential 元数据列表 */
-  credentials: (orgId: EntityId, appId: EntityId) => credentialPath(orgId, appId),
-  /** A-06 签发（唯一携带 secret 的响应） */
-  issueCredential: (orgId: EntityId, appId: EntityId) => credentialPath(orgId, appId),
-  /** A-07 轮换（唯一携带 secret 的响应） */
-  rotateCredential: (orgId: EntityId, appId: EntityId, credentialId: EntityId) =>
-    `${credentialPath(orgId, appId, credentialId)}/rotate`,
-  /** A-08 撤销 */
-  revokeCredential: (orgId: EntityId, appId: EntityId, credentialId: EntityId) =>
-    credentialPath(orgId, appId, credentialId),
-
-
 
   /** A-12 投递统计（无 payload） */
   deliveryStats: (orgId: EntityId, appId: EntityId) => `${appPath(orgId, appId)}/delivery-stats`,

@@ -234,7 +234,7 @@ export function EnterpriseApplicationsPage() {
     <div className="space-y-4" data-page="enterprise-applications">
       <PageHeader
         title="企业应用治理"
-        description={`Application 列表 / 生命周期 / 凭证（${READ_PERMISSION} 读；${'enterprise_business:write'} 可写）。`}
+        description={`Application 列表 / 生命周期（${READ_PERMISSION} 读；${'enterprise_business:write'} 可写）。`}
       />
 
       <Card>

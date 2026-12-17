@@ -3,15 +3,13 @@
  *
  * 纪律（plan-full §7 + FULL-04 brief）：
  *  1. **不碰 internal 前缀**：本文件不出现 `/api/internal` 字面量（单测源码扫描钉死）。
- *  2. **secret 只出现一次**：签发/轮换的明文 secret 在服务层内部直接交给
- *     `secretOnetime` 内存仓，**函数只返回 windowId** —— secret 不进入 React Query
- *     缓存、不进入组件 state、不进 URL、不进任何 storage（结构性无 hydration）。
- *  3. **读面熔断**：所有读响应过 `assertNoSecretFields` / `assertNoPayloadFields`
- *     / `assertNoSecretEcho`（后者用 md5 指纹比对，仓内不留明文）。
+ *  2. **不提供应用凭据写面**：application credential 已于 R10/R11 退役，
+ *     本模块不再签发 / 轮换 / 撤销 / 列举应用凭证；系统级凭据管理由
+ *     `enterprise_integration` 的 `ibs_` 接入密钥面板承担。
+ *  3. **读面熔断**：所有读响应过 `assertNoSecretFields` / `assertNoPayloadFields`。
  *  4. **写面 fail-closed**：调用方必须显式传入自己的权限集，缺
  *     `enterprise_business:write` 即在**发请求前**抛错。
  */
-import { md5 } from 'js-md5'
 import client from '@/services/api/client'
 import type { ApiResponse } from '@/types/api'
 import { requireApiPayload } from '@/services/api/responseAdapter'
@@ -23,7 +21,7 @@ import {
   clampPageSize,
   type ApplicationStatus,
 } from './contracts'
-import { assertNoPayloadFields, assertNoSecretFields, collectStringValues } from './guards'
+import { assertNoPayloadFields, assertNoSecretFields } from './guards'
 import {
   assertStatusTransition,
   assertWriteAllowed,
@@ -31,54 +29,23 @@ import {
   toApplicationPage,
   toApplicationSummary,
   toAuditList,
-  toCredentialMetaList,
   toDeliveryList,
   toDeliveryStats,
   toIdentityList,
-  toIssuedCredentialOnce,
   type ApplicationDetail,
   type ApplicationPage,
   type ApplicationSummary,
   type AuditEntry,
-  type CredentialMeta,
   type DeliveryRow,
   type DeliveryStats,
   type IdentityView,
 } from './pureFunctions'
-import { armOnce } from './secretOnetime'
 
 export type GovernanceScope = { organizationId: EntityId; applicationId: EntityId }
-
-/**
- * 已签发 secret 的 md5 指纹集（**只留指纹，不留明文**）。
- * 任何后续响应若回显已签发 secret，指纹比对命中 → 抛错。
- */
-const issuedSecretFingerprints = new Set<string>()
-
-function fingerprint(secret: string): string {
-  return md5(secret)
-}
-
-/** 递归找出 payload 里所有字符串值，逐个与已签发指纹比对。 */
-function findSecretEcho(payload: unknown, fingerprints: ReadonlySet<string>): string | null {
-  if (fingerprints.size === 0) return null
-  for (const value of collectStringValues(payload)) {
-    if (value.length >= 8 && fingerprints.has(fingerprint(value))) return value
-  }
-  return null
-}
-
-function assertNoSecretEcho(payload: unknown, context: string): void {
-  const echoed = findSecretEcho(payload, issuedSecretFingerprints)
-  if (echoed !== null) {
-    throw new Error(`已签发的 secret 在后续响应中被二次回显 (${context})`)
-  }
-}
 
 function guardRead(payload: unknown, context: string): void {
   assertNoSecretFields(payload, context)
   assertNoPayloadFields(payload, context)
-  assertNoSecretEcho(payload, context)
 }
 
 function requireScope(scope: GovernanceScope): GovernanceScope {
@@ -116,17 +83,6 @@ export async function getApplicationDetail(scope: GovernanceScope): Promise<Appl
   const payload = requireApiPayload(response.data, 'GET admin application detail')
   guardRead(payload, 'GET admin application detail')
   return toApplicationDetailFromPayload(payload)
-}
-
-/** A-05 credential 元数据列表（无 secret / 无 digest）。 */
-export async function listCredentials(scope: GovernanceScope): Promise<CredentialMeta[]> {
-  const { organizationId, applicationId } = requireScope(scope)
-  const response = await client.get<ApiResponse<unknown>>(
-    ENDPOINTS.credentials(organizationId, applicationId)
-  )
-  const payload = requireApiPayload(response.data, 'GET admin credentials')
-  guardRead(payload, 'GET admin credentials')
-  return toCredentialMetaList(payload)
 }
 
 /** A-12 投递健康度摘要（无 payload）。 */
@@ -218,83 +174,6 @@ export async function changeApplicationStatus(
     { headers: writeHeaders(options) }
   )
   requireApiPayload(response.data, 'POST admin application status')
-}
-
-export type IssueCredentialResult = {
-  credential: CredentialMeta
-  /** 一次性展示窗口号（**不含 secret 本体**）。 */
-  windowId: number
-}
-
-/**
- * A-06 签发 credential。
- *
- * ⚠️ 返回值**不含 secret**：明文在校验后立刻进 `secretOnetime` 内存仓，
- * 由页面用 `readOnce(credential.id)` 读出一次。secret 不进 React Query 缓存。
- */
-export async function issueCredential(
-  scope: GovernanceScope,
-  input: { expiresAt?: string } = {},
-  options: MutateOptions
-): Promise<IssueCredentialResult> {
-  assertWriteAllowed(options.permissions, 'issue_credential')
-  const { organizationId, applicationId } = requireScope(scope)
-  const response = await client.post<ApiResponse<unknown>>(
-    ENDPOINTS.issueCredential(organizationId, applicationId),
-    input.expiresAt ? { expires_at: input.expiresAt } : {},
-    { headers: writeHeaders(options) }
-  )
-  const payload = requireApiPayload(response.data, 'POST admin issue credential')
-  const once = toIssuedCredentialOnce(payload, 'POST admin issue credential')
-  issuedSecretFingerprints.add(fingerprint(once.secret))
-  const windowId = armOnce({
-    credentialId: once.credential.id,
-    credentialPrefix: once.credential.prefix,
-    secret: once.secret,
-    mode: 'issue',
-  })
-  return { credential: once.credential, windowId }
-}
-
-/** A-07 轮换 credential（唯一携带 secret 的另一个响应）。 */
-export async function rotateCredential(
-  scope: GovernanceScope,
-  credentialId: EntityId,
-  options: MutateOptions
-): Promise<IssueCredentialResult> {
-  assertWriteAllowed(options.permissions, 'rotate_credential')
-  const { organizationId, applicationId } = requireScope(scope)
-  const response = await client.post<ApiResponse<unknown>>(
-    ENDPOINTS.rotateCredential(organizationId, applicationId, credentialId),
-    {},
-    { headers: writeHeaders(options) }
-  )
-  const payload = requireApiPayload(response.data, 'POST admin rotate credential')
-  const once = toIssuedCredentialOnce(payload, 'POST admin rotate credential')
-  issuedSecretFingerprints.add(fingerprint(once.secret))
-  const windowId = armOnce({
-    credentialId: once.credential.id,
-    credentialPrefix: once.credential.prefix,
-    secret: once.secret,
-    mode: 'rotate',
-  })
-  return { credential: once.credential, windowId }
-}
-
-/** A-08 撤销 credential（敏感动作，UI 需二次确认）。 */
-export async function revokeCredential(
-  scope: GovernanceScope,
-  credentialId: EntityId,
-  options: MutateOptions
-): Promise<void> {
-  assertWriteAllowed(options.permissions, 'revoke_credential')
-  const { organizationId, applicationId } = requireScope(scope)
-  const response = await client.delete<ApiResponse<unknown>>(
-    ENDPOINTS.revokeCredential(organizationId, applicationId, credentialId),
-    { headers: writeHeaders(options) }
-  )
-  const payload = requireApiPayload(response.data, 'DELETE admin credential')
-  guardRead(payload, 'DELETE admin credential')
 }
 
 // ---------------------------------------------------------------------------

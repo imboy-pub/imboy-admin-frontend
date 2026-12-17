@@ -8,11 +8,10 @@
  */
 import { describe, expect, it } from 'bun:test'
 
-import { APPLICATION_STATUSES, CREDENTIAL_SAFE_KEYS, DEFAULT_PAGE_SIZE, DELIVERY_SAFE_KEYS, ENDPOINTS, MAX_PAGE_SIZE, PAYLOAD_FORBIDDEN_KEYS, READ_PERMISSION, SECRET_FORBIDDEN_KEYS, STATUS_TRANSITIONS, WRITE_PERMISSION, clampPage, clampPageSize } from './contracts'
+import { APPLICATION_STATUSES, DEFAULT_PAGE_SIZE, DELIVERY_SAFE_KEYS, ENDPOINTS, MAX_PAGE_SIZE, PAYLOAD_FORBIDDEN_KEYS, READ_PERMISSION, SECRET_FORBIDDEN_KEYS, STATUS_TRANSITIONS, WRITE_PERMISSION, clampPage, clampPageSize } from './contracts'
 
 const ORG = '1234567890123456789'
 const APP = '2234567890123456789'
-const CRED = '3234567890123456789'
 
 describe('FULL-04 冻结合同 / contracts', () => {
   it('权限码恰为后端 role_acl 已声明的两个码（不新增权限码）', () => {
@@ -25,10 +24,6 @@ describe('FULL-04 冻结合同 / contracts', () => {
       ENDPOINTS.applications(ORG),
       ENDPOINTS.applicationDetail(ORG, APP),
       ENDPOINTS.applicationStatus(ORG, APP),
-      ENDPOINTS.credentials(ORG, APP),
-      ENDPOINTS.issueCredential(ORG, APP),
-      ENDPOINTS.rotateCredential(ORG, APP, CRED),
-      ENDPOINTS.revokeCredential(ORG, APP, CRED),
       ENDPOINTS.deliveryStats(ORG, APP),
       ENDPOINTS.deliveries(ORG, APP),
       ENDPOINTS.auditLogs(ORG, APP),
@@ -44,11 +39,22 @@ describe('FULL-04 冻结合同 / contracts', () => {
     }
   })
 
+  it('应用凭证端点已退役（不再暴露 credentials / issue / rotate / revoke）', () => {
+    const keys = Object.keys(ENDPOINTS)
+    for (const retired of ['credentials', 'issueCredential', 'rotateCredential', 'revokeCredential']) {
+      expect(keys).not.toContain(retired)
+    }
+    for (const endpoint of Object.values(ENDPOINTS)) {
+      expect(`${String(endpoint)}`).not.toContain('/credentials')
+    }
+  })
+
   it('缺少必填 ID 时抛错（不发出半截路径请求）', () => {
     expect(() => ENDPOINTS.applications('')).toThrow()
     expect(() => ENDPOINTS.applicationDetail('', APP)).toThrow()
     expect(() => ENDPOINTS.applicationDetail(ORG, '   ')).toThrow()
-    expect(() => ENDPOINTS.rotateCredential(ORG, APP, '')).toThrow()
+    expect(() => ENDPOINTS.applicationStatus('', APP)).toThrow()
+    expect(() => ENDPOINTS.identities(ORG, '')).toThrow()
   })
 
   it('生命周期四态与迁移表（archived 为终态）', () => {
@@ -59,9 +65,9 @@ describe('FULL-04 冻结合同 / contracts', () => {
     expect(STATUS_TRANSITIONS.draft).toEqual(['active', 'archived'])
   })
 
-  it('credential / delivery 白名单里不存在 secret 或 payload 键', () => {
+  it('delivery 白名单里不存在 secret 或 payload 键', () => {
     const forbiddenRoots = ['secret', 'payload', 'body', 'cipher', 'digest', 'token', 'hmac']
-    for (const key of [...CREDENTIAL_SAFE_KEYS, ...DELIVERY_SAFE_KEYS]) {
+    for (const key of DELIVERY_SAFE_KEYS) {
       const lowered = key.toLowerCase()
       for (const root of forbiddenRoots) {
         expect(lowered.includes(root)).toBe(false)

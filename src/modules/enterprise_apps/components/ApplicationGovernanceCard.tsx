@@ -75,7 +75,7 @@ export function ApplicationGovernanceCard({ scope, detail, onRefresh }: Applicat
       return {
         title: `切换到「${APPLICATION_STATUS_LABELS[pending.target]}」`,
         description: `expected_version=${detail.version}。${
-          pending.target === 'archived' ? '归档为终态，应用的全部写动作与凭证使用将停止。' : '状态变更对下一个请求生效，且会写入审计。'
+          pending.target === 'archived' ? '归档为终态，应用的全部写动作将停止。' : '状态变更对下一个请求生效，且会写入审计。'
         }`,
         destructive: pending.target === 'archived' || pending.target === 'disabled',
       }
