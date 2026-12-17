@@ -351,6 +351,9 @@ export function SystemBindingPanel({ systemId, systemArchived = false }: SystemB
             {t('ent.integration.readonlyHint', { permission: WRITE_PERMISSION })}
           </p>
         )}
+        <p className="text-xs text-muted-foreground" data-testid="integration-binding-scope-hint">
+          {t('ent.integration.bindingScopeHint')}
+        </p>
         {actionError !== null && (
           <p className="text-xs text-destructive" role="alert" data-testid="integration-binding-action-error">
             {actionError}

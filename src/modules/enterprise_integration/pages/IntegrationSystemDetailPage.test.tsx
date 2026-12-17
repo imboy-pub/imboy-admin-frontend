@@ -195,6 +195,25 @@ it('已绑定且启用的来源可配置公告，Owner 确认无需前置', asyn
   expect(view.getAllByRole('button', { name: '公告目标', exact: true })).toHaveLength(1)
 })
 
+it('组织绑定仅用于目标定位/映射，停用确认明确不撤销系统 Root 凭据', async () => {
+  stubClientGet(RBAC_PROFILE.permissions, [{
+    system_id: SYS_ID,
+    external_organization_id: 'confirmed-bound',
+    organization_id: '123',
+    org_display_name: '已确认企业',
+    binding_state: 'confirmed',
+    enabled: true,
+    configuration_version: 1,
+  }])
+  const view = renderDetailAt(`/enterprise/integration-systems/${SYS_ID}`)
+  await view.findByText('已确认企业')
+  expect(view.getByTestId('integration-binding-scope-hint').textContent).toContain('不会撤销系统 Root 凭据')
+  const user = userEvent.setup()
+  await user.click(view.getByTestId('integration-binding-disable-confirmed-bound'))
+  expect(await view.findByText('停用绑定（非撤销凭据）')).toBeTruthy()
+  expect(view.getByText(/不撤销系统 Root 凭据/)).toBeTruthy()
+})
+
 describe('IntegrationSystemDetailPage ?reveal= 消费链（S3b 根因定位）', () => {
   it('A·canonical：armOnce 先于带 ?reveal= 挂载 → SecretOncePanel 渲染明文', async () => {
     expect(armIssueWindow()).toBeGreaterThan(0)

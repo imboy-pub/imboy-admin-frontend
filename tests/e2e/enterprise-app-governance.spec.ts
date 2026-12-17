@@ -539,3 +539,53 @@ test.describe('企业应用治理主链（R11 后）', () => {
     expect(state.internalCalls).toEqual([])
   })
 })
+
+test.describe('系统集成绑定语义（Root 凭据边界）', () => {
+  test('绑定停用/解绑文案明示不撤销系统 Root 凭据', async ({ page }) => {
+    const state = freshState('super')
+    await installGovernanceRoutes(page, state)
+    const SYS = '9100000000000000003'
+    await page.route('**/api/adm/enterprise/integration/**', (route) =>
+      route.fulfill(envelope({ items: [], total: 0, page: 1, size: 10 }))
+    )
+    await page.route('**/api/adm/enterprise/integration/systems/' + SYS, (route) =>
+      route.fulfill(
+        envelope({
+          id: SYS,
+          name: 'binding-semantics-sys',
+          display_name: '绑定语义系统',
+          status: 'active',
+          key_count: 0,
+          binding_count: 1,
+          configuration_version: 1,
+          created_at: '2026-12-17T00:00:00Z',
+          updated_at: '2026-12-17T00:00:00Z',
+        })
+      )
+    )
+    await page.route('**/api/adm/enterprise/integration/bindings*', (route) =>
+      route.fulfill(
+        envelope({
+          items: [{
+            system_id: SYS,
+            external_organization_id: 'binding-semantics-ext',
+            organization_id: '123',
+            org_display_name: '绑定语义企业',
+            binding_state: 'confirmed',
+            enabled: true,
+            configuration_version: 1,
+          }],
+          total: 1,
+          page: 1,
+          size: 10,
+        })
+      )
+    )
+    await login(page)
+    await page.goto('/enterprise/integration-systems/' + SYS)
+    await expect(page.getByTestId('integration-binding-scope-hint')).toContainText('不会撤销系统 Root 凭据')
+    await page.getByTestId('integration-binding-disable-binding-semantics-ext').click()
+    await expect(page.getByText('停用绑定（非撤销凭据）')).toBeVisible()
+    await expect(page.getByText(/不撤销系统 Root 凭据/)).toBeVisible()
+  })
+})
