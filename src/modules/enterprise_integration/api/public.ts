@@ -2,7 +2,7 @@
  * Admin 第三方系统集成治理面 HTTP 服务层（只调 `/api/adm/enterprise/integration/*`）。
  *
  * 纪律（镜像 enterprise_apps/api/public.ts；合同 v0.9 §D 对齐点）：
- *  1. **不碰内部凭证域前缀**：本文件不发往内部 HMAC 面（ibs_/ib_int_ 凭证域专属）。
+ *  1. **不碰内部凭证域前缀**：本文件不发往内部 HMAC 面（系统级 HMAC 凭证域专属：仅 ibs_；旧应用凭证已退役）。
  *  2. **secret 只出现一次**：签发/轮换响应的 `secret_once.credential` 在服务层内部
  *     拆出明文并直接交给 `secretOnetime` 内存仓，**函数只返回 windowId 与密钥元数据**
  *     —— secret 不进入 React Query 缓存、不进入组件 state、不进 URL、不进任何 storage。

@@ -8,7 +8,7 @@
  *
  * 硬边界（镜像 enterprise_apps/api/contracts.ts:4-7）：
  * Admin 是 **Human/Admin 会话**（adm cookie），**不得**调用内部 HMAC 面
- * （ib_int_/ibs_ 凭证域专属）。本文件的 BASE 挂在 `client.ts` 的
+ * （系统级 HMAC 凭证域专属：仅 ibs_ 系统凭证；旧应用凭证已退役）。本文件的 BASE 挂在 `client.ts` 的
  * `BASE_URL = '/api/adm'` 之下，最终形如 `/api/adm/enterprise/integration/...`，
  * 与内部凭证域前缀在字符串层面就不相交（凭证对治理面必须 401/403）。
  *
