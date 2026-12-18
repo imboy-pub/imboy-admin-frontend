@@ -98,12 +98,12 @@ describe('FULL-04 路由接线', () => {
 describe('FULL-04 认证域边界（Admin 不接管 OA/Application 凭证）', () => {
   const moduleFiles = listSourceFiles(MODULE_ROOT)
 
-  it('模块内不持有任何 Application Credential 实材（只允许 `ib_int_****` 脱敏占位）', () => {
+  it('模块内不持有任何 Application Credential 实材（任何形态含脱敏占位均不得出现）', () => {
     const offenders: string[] = []
     for (const path of moduleFiles) {
       const code = readFileSync(path, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
-      // `ib_int_` 只允许紧跟 `*`（脱敏占位）；出现真实 id/secret 即违规
-      if (/ib_int_(?!\*)/.test(code)) offenders.push(`${path.split('/').pop()}: ib_int_<real>`)
+      // `ib_int_` 任何形态（含脱敏占位）即违规
+      if (/ib_int_/.test(code)) offenders.push(`${path.split('/').pop()}: ib_int_ residue`)
       if (code.includes('application_credential')) offenders.push(`${path.split('/').pop()}: application_credential`)
       if (code.includes('allowed_prefix')) offenders.push(`${path.split('/').pop()}: allowed_prefix`)
     }
