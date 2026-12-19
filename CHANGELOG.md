@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+> **完整变更范围 / Full change range**：`ba79116c40892d94e242666017b9d76cec229529..f212e9c2f85c13682f161354345c96385188fd78`。
+> 72 个提交（52 非合并、20 合并），105 个净变更路径（新增 35、修改 67、删除 3、重命名 0）。
+> See the [complete commit and file inventory](docs/engineering/changelog-alpha20-unreleased-audit.md) for all 72 commits and 105 net paths; the entries below are a reader-facing summary, not a release.
+
 ### Added
 
 - **企业公告 / Enterprise announcements**：在集成系统的组织绑定详情中配置允许的公告目标；保留跨页选择，遇到配置冲突时提示重新加载。（`2e654ec`）
@@ -24,8 +28,10 @@
   Binding status, removal, and expiration now clearly apply to organization targets and mappings. System credentials are managed separately.
 - **工程检查 / Engineering checks**：Admin CI 增加模块边界、变更文件行数和测试改动审批检查，并生成绑定后端与 Admin 提交的契约兼容记录。（`7d9c7b3`、`01a46b1`、`2f0537f`、`3ac27ee`）
   Admin CI now checks module boundaries, changed-file size, and approvals for test changes, and records contract compatibility for the exact Backend and Admin commits.
-- **依赖 / Dependencies**：更新 Vite、Axios、TanStack Query 和 Playwright 等依赖。（`02a3995`）
-  Updated dependencies including Vite, Axios, TanStack Query, and Playwright.
+- **依赖 / Dependencies**：更新 Vite、Axios、TanStack Query、Playwright 及传递依赖锁。（`bd3696e`、`96b4e96`、`02a3995`）
+  Updated Vite, Axios, TanStack Query, Playwright, and locked transitive dependencies.
+- **持续集成与回归 / CI and regressions**：对齐 GitCode/AtomGit 的检查与审批工作流，增加业务流清单检查，补齐企业应用治理的回归用例。（`2a16c97`、`3e0a583`、`7d546e8`、`c18e570`、`812bdc9`）
+  Aligned GitCode and AtomGit check and approval workflows, added business-flow manifest checks, and extended enterprise-app governance regression coverage.
 
 ### Fixed
 
