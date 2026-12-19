@@ -11,42 +11,6 @@
 
 ## [Unreleased]
 
-> **完整变更范围 / Full change range**：`ba79116c40892d94e242666017b9d76cec229529..f212e9c2f85c13682f161354345c96385188fd78`。
-> 72 个提交（52 非合并、20 合并），105 个净变更路径（新增 35、修改 67、删除 3、重命名 0）。
-> See the [complete commit and file inventory](docs/engineering/changelog-alpha20-unreleased-audit.md) for all 72 commits and 105 net paths; the entries below are a reader-facing summary, not a release.
-
-### Added
-
-- **企业公告 / Enterprise announcements**：在集成系统的组织绑定详情中配置允许的公告目标；保留跨页选择，遇到配置冲突时提示重新加载。（`2e654ec`）
-  Configure allowed announcement targets from a system's organization binding, retain selections across pages, and reload when the configuration has changed.
-- **频道订单 / Channel orders**：付费频道详情新增分页订单列表，具备退款权限的管理员可以为符合条件的订单提交退款并填写原因。（`0468b7e`、`d2f67dd`）
-  Paid channel details now show paginated orders. Administrators with refund permission can submit eligible refunds with a reason.
-
-### Changed
-
-- **企业集成绑定 / Integration bindings**：明确绑定的启停、解绑和有效期只影响组织目标与业务映射；系统访问凭据在集成系统中单独管理。（`3d264e3`）
-  Binding status, removal, and expiration now clearly apply to organization targets and mappings. System credentials are managed separately.
-- **工程检查 / Engineering checks**：Admin CI 增加模块边界、变更文件行数和测试改动审批检查，并生成绑定后端与 Admin 提交的契约兼容记录。（`7d9c7b3`、`01a46b1`、`2f0537f`、`3ac27ee`）
-  Admin CI now checks module boundaries, changed-file size, and approvals for test changes, and records contract compatibility for the exact Backend and Admin commits.
-- **依赖 / Dependencies**：更新 Vite、Axios、TanStack Query、Playwright 及传递依赖锁。（`bd3696e`、`96b4e96`、`02a3995`）
-  Updated Vite, Axios, TanStack Query, Playwright, and locked transitive dependencies.
-- **持续集成与回归 / CI and regressions**：对齐 GitCode/AtomGit 的检查与审批工作流，增加业务流清单检查，补齐企业应用治理的回归用例。（`2a16c97`、`3e0a583`、`7d546e8`、`c18e570`、`812bdc9`）
-  Aligned GitCode and AtomGit check and approval workflows, added business-flow manifest checks, and extended enterprise-app governance regression coverage.
-
-### Fixed
-
-- **客服挂件历史 / Widget history**：读取失败不推进历史游标；重连后从最后确认的位置补读，首次历史读取失败也不会直接跳到错误页。（`b6ec754`）
-  Failed history reads no longer advance the cursor. The widget resumes from the last confirmed position after reconnecting and does not show a fatal screen for an initial history-read failure.
-- **管理操作确认 / Admin confirmations**：停用管理员和删除反馈的确认框明确显示对象与后果；提交中防止重复确认，失败时保留窗口供重试。（`c0ab80d`、`f6915e3`）
-  Disabling an administrator or deleting feedback now shows the target and consequence, prevents duplicate submissions, and keeps the dialog open on failure.
-- **用户列表 / User list**：切换排序时回到第一页，避免在新排序下沿用旧页码。（`54883e1`）
-  Changing the sort returns the user list to the first page.
-
-### Removed
-
-- **旧应用凭据入口 / Legacy application credentials**：企业应用详情不再提供旧的签发、轮换或撤销入口；系统凭据仍在「集成系统」管理，历史审计记录仍可读。（`3c0dd1c`）
-  Enterprise app details no longer offer legacy credential issuance, rotation, or revocation. System credential management and historical audit records remain available.
-
 ---
 
 ## [1.0.0-alpha.20] - 2026-12-07
