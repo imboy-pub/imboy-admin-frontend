@@ -11,6 +11,27 @@
 
 ## [Unreleased]
 
+### 新增
+
+- 企业集成：管理员可在组织绑定详情中配置公告允许发送的目标。
+  Enterprise integrations: Set allowed announcement destinations from the organization binding details.
+- 付费频道：有权限的管理员可分页查看订单，并为符合条件的订单发起退款。
+  Paid channels: View paginated orders and request eligible refunds with the required permission.
+
+### 修复
+
+- 客服挂件：重连后从最后确认的消息位置继续补读历史。
+  Support widget: Resume history from the last confirmed message after reconnecting.
+- 管理操作：停用管理员或删除反馈时，确认框会显示操作对象并防止重复提交。
+  Admin actions: See the target and avoid duplicate submissions when disabling an admin or deleting feedback.
+- 用户列表：切换排序后自动返回第一页。
+  User list: Return to page one when the sort order changes.
+
+### 删除
+
+- 企业应用：移除详情页中的旧凭据管理入口。
+  Enterprise apps: Remove legacy credential controls from the app details.
+
 ---
 
 ## [1.0.0-alpha.20] - 2026-12-07
