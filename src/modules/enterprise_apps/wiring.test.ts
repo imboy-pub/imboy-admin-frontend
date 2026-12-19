@@ -5,13 +5,33 @@
  *  1. 三个新前端路由都挂在 `PermissionRoute`（`enterprise_business:read`）之下，
  *     且 App.tsx 只从模块 barrel 导入（不穿透模块内部）；
  *  2. 侧边栏入口与路由同权限族（UI 可见性 ≠ 安全，但两者不得互相矛盾）；
- *  3. 模块内不出现 OA/Application 凭证族字面量（`ib_int_` / `application_credential`），
+ *  3. 模块内不出现 OA/Application 凭证族残留（退役字面量清单外置 /
+ *     `IMBOY_RETIRED_TERMS`、`application_credential` 表名形态），
  *     即「不把 OA Credential / internal 面的权限转移到 Admin」；
  *  4. 模块 barrel 导出三个页面（App.tsx 的 lazy 导入目标存在）。
  */
 import { describe, expect, it } from 'bun:test'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
+
+const RETIRED_TERMS_ENV = 'IMBOY_RETIRED_TERMS'
+
+/** 外置退役词清单（每行一词，# 注释）；缺失返回 null —— 断言按 FAIL 处理。 */
+function retiredTerms(): string[] | null {
+  const ref = process.env[RETIRED_TERMS_ENV]?.trim()
+  if (!ref) return null
+  let raw: string
+  try {
+    raw = readFileSync(ref, 'utf8')
+  } catch {
+    return null
+  }
+  const terms = raw
+    .split('\n')
+    .map((line) => line.trim().toLowerCase())
+    .filter((line) => line && !line.startsWith('#'))
+  return terms.length > 0 ? terms : null
+}
 
 const SRC = join(import.meta.dir, '..', '..')
 const MODULE_ROOT = join(SRC, 'modules', 'enterprise_apps')
@@ -100,10 +120,20 @@ describe('FULL-04 认证域边界（Admin 不接管 OA/Application 凭证）', (
 
   it('模块内不持有任何 Application Credential 实材（任何形态含脱敏占位均不得出现）', () => {
     const offenders: string[] = []
+    const retired = retiredTerms()
+    if (retired === null) {
+      offenders.push(
+        `wiring.test.ts: ${RETIRED_TERMS_ENV} missing — 退役词清单缺失时不得放行（外置规则必需）`,
+      )
+    }
     for (const path of moduleFiles) {
       const code = readFileSync(path, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
-      // `ib_int_` 任何形态（含脱敏占位）即违规
-      if (/ib_int_/.test(code)) offenders.push(`${path.split('/').pop()}: ib_int_ residue`)
+      // 退役凭据字面量任何形态（含脱敏占位、大小写变体）即违规（词表外置）
+      for (const term of retired ?? []) {
+        if (code.toLowerCase().includes(term)) {
+          offenders.push(`${path.split('/').pop()}: retired credential residue`)
+        }
+      }
       if (code.includes('application_credential')) offenders.push(`${path.split('/').pop()}: application_credential`)
       if (code.includes('allowed_prefix')) offenders.push(`${path.split('/').pop()}: allowed_prefix`)
     }
