@@ -35,6 +35,35 @@ bun run test:e2e:list
 - `install_gitleaks.sh` 会下载工具；`check_docker_images.sh` 会构建/启动容器。按需执行，不放入无条件的快速测试入口。
 - 不在脚本、示例或日志中写入真实 Cookie、密码、Token 或生产连接串。
 
+### Admin 本地 E2E 隔离后端
+
+先准备专属 Compose 项目，按后端工程守则通过资源隔离预检。PG 和 Garage
+均用本轮创建的卷，使用互不重复的非保留宿主端口，仅绑定 `127.0.0.1`，
+两个容器都必须有健康检查及同一 `org.imboy.test-owner` 标签（本轮随机十六进制 ID）。
+脚本按不可变容器 ID、归属、实际端口和 PG 实例身份复核，不回落到共享 PG 或 Garage。
+
+- 提供 `E2E_RESOURCE_PROJECT`、`E2E_RESOURCE_OWNER`、`E2E_PG_CONTAINER_ID`、
+  `E2E_GARAGE_CONTAINER_ID` 及从本轮容器核验出的 `E2E_PG_SYSTEM_ID`。
+- 指定 `E2E_PGPORT`、`E2E_GARAGE_PORT`、`E2E_HTTP_PORT` 和测试用
+  `E2E_PGUSER`、`E2E_PGPASSWORD`、`E2E_GARAGE_BUCKET`、
+  `E2E_GARAGE_ACCESS_KEY`、`E2E_GARAGE_SECRET_KEY`。不写进仓库或日志。
+- `E2E_DB` 和 `E2E_NODE_NAME` 以 `prodready_` 开头，以 `_<owner前八位>` 结尾。
+  `E2E_BACKEND_DIR` 指向独占、已构建且没有 `.env` 或 `.env.local` 的后端目录。
+  `E2E_JOURNAL_DIR` 必须是实际 release 配置内的私有绝对路径，目录权限 0700，
+  名称同样带本轮 owner 后缀。release 的 `listen_ip` 必须是 `{127,0,0,1}`。
+  依赖、编译戳、BEAM 和 release 使用该独占目录，不复用共享可写树。
+- 单独准备本轮 EPMD：拥有后缀的绝对目录 `E2E_EPMD_DIR`（0700）作为前台 EPMD 的工作目录，
+  使用仅 loopback 的独占 `E2E_EPMD_PORT` 与该进程的 `E2E_EPMD_PID`；不得使用默认 4369。
+  启停与就绪均会交叉核验进程、目录和实际监听；编排器不会启动、关闭或接管其他 EPMD。
+- 依次运行 `bun scripts/e2e-backend.mts db`、`start`、`seed`、`seed-data`。
+  `start` 和种子写入要求本轮节点的真实 `/healthz` HTTP 200、数据库、TSID 和运行态均就绪，
+  不把 503 当成功。启动前原子独占工作树归属记录，启动异常时保留记录供核实。
+  `seed`、`seed-data` 和 `stop` 必须沿用启动时的完整拓扑、目录与 Garage bucket。
+  仅用 `stop` 停有归属记录且 vm.args 身份匹配的节点。
+  双真机需要另行核对独占网络和资源，本地环回运行不代替真机验收。
+
+离线回归：`bun run test:e2e:backend-guard`。
+
 ## 维护规则
 
 根目录白名单由 `scripts/check_script_layout.py` 检查，并已接入 Admin CI。新增根目录脚本必须同时说明用途并更新白名单；优先将新内部工具放入有明确职责的子目录。

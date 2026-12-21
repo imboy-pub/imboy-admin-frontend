@@ -1,52 +1,36 @@
 #!/usr/bin/env bun
 /**
- * PR-W2-C05 — Admin E2E 独立后端 / scratch DB / 短期凭据编排器。
- *
- * 目标：给 `bun run test:e2e` 提供一个**完全隔离**的 imboy 后端：
- *   - 专用 scratch DB（名字含 `prodready`，绝不触碰其他 DB；结束不删，由 A0 统一清理）
- *   - 专用 HTTP 端口（默认 9821，避开主树常驻 9800 与 foreign beam）
- *   - 专用 Erlang 节点名（prodready_e2e@127.0.0.1，避开 epmd 上的 imboy_local）
- *   - 短期超管账号：随机密码，仅写入 gitignored 的 .env.e2e（env 通道），绝不入 git/日志
- *
- * 前置：
- *   - 后端仓（imboy）已完成 `IMBOYENV=local make rel`（release 已产出 _rel/imboy）
- *   - 本机 PG（默认 127.0.0.1:4323，imboy_pg18 docker：timescaledb/pg_jieba/postgis/pgcrypto 齐全）
- *     注：5432 Homebrew PG 缺 timescaledb/pg_jieba/postgis，迁移（create_hypertable/
- *     jiebacfg/geometry）必然失败，故默认指向项目本地 dev PG 4323；可用环境变量改指别处。
- *
- * 用法（在 imboyadmin 仓根）：
- *   bun scripts/e2e-backend.mts db        # 建 scratch DB + 扩展（幂等）
- *   bun scripts/e2e-backend.mts start     # 后台启动隔离后端并等就绪（迁移在启动时自动跑）
- *   bun scripts/e2e-backend.mts seed      # 首启向导创建短期超管 → 写 .env.e2e（幂等）
- *   bun scripts/e2e-backend.mts status    # 后端/DB/账号状态
- *   bun scripts/e2e-backend.mts stop      # 停止隔离后端节点
- *
- * 环境变量（均可覆盖默认值）：
- *   E2E_BACKEND_DIR   imboy 仓（须已 make rel；默认取 IMBOY_REPO_DIR）
- *   E2E_PGHOST/E2E_PGPORT/E2E_PGUSER/E2E_PGPASSWORD  scratch PG 连接（默认
- *                     127.0.0.1:4323 imboy_user；密码经 PGPASSWORD 传 psql，不落盘）
- *   E2E_DB            scratch DB 名（默认 prodready_v13_e2e）
- *   E2E_HTTP_PORT     后端 HTTP 端口（默认 9821）
- *   E2E_NODE_NAME     Erlang 节点短名（默认 prodready_e2e）
- *   E2E_ADMIN_ACCOUNT 短期超管账号（默认 prodready-e2e-admin@local.test，邮箱形态
- *                     为后端 adm_setup_logic 的合同要求；账号名内含 prodready 标记）
+ * Admin E2E 隔离后端编排。仅使用本次独占 Compose PG/Garage 和明确指定的 release。
+ * db/start/seed/seed-data/stop 会修改本轮资源；必须先完成后端 compose-check。
+ * 见 scripts/README.md 的显式资源变量及独占约定。
  */
 import { execFileSync, spawn } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 
-const ROOT = path.resolve(import.meta.dir, '..')
+import { backendOwner, claimBackend, matchesBackend, isOwnedBinding, isOwnedEpmd, isReadyBackend, ownedE2eConfig } from './lib/e2e-backend-isolation.mts'
 
-const DB = process.env.E2E_DB ?? 'prodready_v13_e2e'
-const PGHOST = process.env.E2E_PGHOST ?? '127.0.0.1'
-const PGPORT = process.env.E2E_PGPORT ?? '4323'
-const PGUSER = process.env.E2E_PGUSER ?? 'imboy_user'
-const PGPASSWORD = process.env.E2E_PGPASSWORD ?? 'abc54321'
-const HTTP_PORT = process.env.E2E_HTTP_PORT ?? '9821'
-const NODE_NAME = process.env.E2E_NODE_NAME ?? 'prodready_e2e'
+const ROOT = path.resolve(import.meta.dir, '..')
+const command = process.argv[2] ?? ''
+if (!['db', 'start', 'seed', 'seed-data', 'status', 'stop'].includes(command)) {
+  console.log('用法: bun scripts/e2e-backend.mts <db|start|seed|seed-data|status|stop>')
+  process.exit(command ? 1 : 0)
+}
+const topology = (() => {
+  try { return ownedE2eConfig(process.env) }
+  catch (err) { return die(err instanceof Error ? err.message : '隔离环境配置无效') }
+})()
+const DB = topology.database
+const PGHOST = '127.0.0.1'
+const PGPORT = topology.pgPort
+const PGUSER = process.env.E2E_PGUSER ?? ''
+const PGPASSWORD = process.env.E2E_PGPASSWORD ?? ''
+const HTTP_PORT = topology.httpPort
+const NODE_NAME = topology.node
 const ADMIN_ACCOUNT = process.env.E2E_ADMIN_ACCOUNT ?? 'prodready-e2e-admin@local.test'
 const BACKEND_DIR = process.env.E2E_BACKEND_DIR ?? process.env.IMBOY_REPO_DIR ?? ''
+const GARAGE_ENDPOINT = 'http://127.0.0.1:' + topology.garagePort
 
 /** 迁移全量依赖的扩展（fresh-install 等价；缺任何一个 151 条迁移会在中途硬失败）。 */
 const EXTENSIONS = ['timescaledb', 'pg_jieba', 'postgis', 'pgcrypto', 'citext']
@@ -54,6 +38,7 @@ const EXTENSIONS = ['timescaledb', 'pg_jieba', 'postgis', 'pgcrypto', 'citext']
 const LOG_DIR = path.join(ROOT, 'test-results', 'e2e-backend')
 const BACKEND_LOG = path.join(LOG_DIR, 'backend.log')
 const PID_FILE = path.join(LOG_DIR, 'backend.pid')
+const OWNER_FILE = path.join(LOG_DIR, 'backend-owner.json')
 const ENV_FILE = path.join(ROOT, '.env.e2e')
 
 function die(msg: string): never {
@@ -65,11 +50,55 @@ function psql(database: string, sql: string, ...args: string[]): string {
   return execFileSync(
     'psql',
     [
-      '-h', PGHOST, '-p', PGPORT, '-U', PGUSER, '-d', database,
+      '-Xw', '-h', PGHOST, '-p', PGPORT, '-U', PGUSER, '-d', database,
       '-v', 'ON_ERROR_STOP=1', '-tAc', sql, ...args,
     ],
-    { env: { ...process.env, PGPASSWORD }, encoding: 'utf8' },
+    {
+      env: { PATH: process.env.PATH, PGPASSWORD, PGCONNECT_TIMEOUT: '5' },
+      encoding: 'utf8',
+      timeout: 15000,
+    },
   ).trim()
+}
+
+// Only the selected local Docker context may attest a loopback binding. The
+// inspection prints no container environment or credentials.
+function requireOwnedDependencies(): void {
+  if (!/^[a-z_][a-z0-9_]{0,62}$/.test(PGUSER) || !PGPASSWORD) die('缺少隔离 PG 登录配置')
+  try {
+    if (process.env.DOCKER_HOST && process.env.DOCKER_CONTEXT) die('Docker 连接配置冲突')
+    const endpoint = process.env.DOCKER_HOST || execFileSync(
+      'docker', ['context', 'inspect', '--format', '{{(index .Endpoints "docker").Host}}'],
+      { encoding: 'utf8', timeout: 5000 },
+    ).trim()
+    if (!endpoint.startsWith('unix://')) die('只允许本地 Docker Unix 连接')
+    execFileSync('bash', [
+      path.join(requireBackendDir(), 'scripts', 'checks', 'check_resource_isolation.sh'),
+      'verify', '-p', topology.project,
+    ], { stdio: 'ignore', timeout: 30000 })
+    const format =
+      '{"id":{{json .Id}},"running":{{json .State.Running}},' +
+      '"project":{{json (index .Config.Labels "com.docker.compose.project")}},' +
+      '"owner":{{json (index .Config.Labels "org.imboy.test-owner")}},' +
+      '"health":{{if .State.Health}}{{json .State.Health.Status}}{{else}}null{{end}},' +
+      '"ports":{{json .NetworkSettings.Ports}}}'
+    for (const [id, hostPort, containerPort] of [
+      [topology.pgId, topology.pgPort, '5432'],
+      [topology.garageId, topology.garagePort, '3900'],
+    ]) {
+      const info = JSON.parse(execFileSync(
+        'docker', ['inspect', '--type', 'container', '--format', format, id],
+        { encoding: 'utf8', timeout: 5000 },
+      ))
+      if (!isOwnedBinding(info, { id, hostPort, containerPort, ...topology })) {
+        die('依赖容器归属、运行健康或实际绑定与本轮配置不符')
+      }
+    }
+    const systemId = psql('postgres', 'SELECT system_identifier::text FROM pg_control_system()')
+    if (systemId !== topology.pgSystemId) die('隔离 PostgreSQL 实例身份不符')
+  } catch {
+    die('无法核实独占 PG/Garage 项目、连接归属或 PostgreSQL 实例')
+  }
 }
 
 function requireBackendDir(): string {
@@ -111,7 +140,13 @@ async function waitForBackend(timeoutMs: number): Promise<void> {
   while (Date.now() < deadline) {
     try {
       const res = await fetch(`${backendBaseUrl()}/healthz`, { signal: AbortSignal.timeout(2000) })
-      if (res.ok) return
+      if (isReadyBackend(res.status, await res.json(), NODE_NAME)) {
+        const names = requireOwnedEpmd()
+        if (!names.some(line => line.startsWith('name ' + NODE_NAME + ' at port '))) {
+          die('健康响应未绑定本轮 Erlang 节点注册')
+        }
+        return
+      }
     } catch {
       // 未就绪（首启要跑 151 条迁移，分钟级）
     }
@@ -120,8 +155,102 @@ async function waitForBackend(timeoutMs: number): Promise<void> {
   die(`后端 ${backendBaseUrl()} 在 ${timeoutMs / 1000}s 内未就绪；日志见 ${BACKEND_LOG}`)
 }
 
+function localToolEnvironment(): NodeJS.ProcessEnv {
+  const keys = ['PATH', 'HOME', 'USER', 'LOGNAME', 'TMPDIR', 'TMP', 'TEMP', 'LANG', 'LC_ALL', 'TERM']
+  return Object.fromEntries(keys.map(key => [key, process.env[key]]))
+}
+
+function epmdToolEnvironment(): NodeJS.ProcessEnv {
+  return { ...localToolEnvironment(), ERL_EPMD_ADDRESS: '127.0.0.1', ERL_EPMD_PORT: topology.epmdPort }
+}
+
+function requireOwnedEpmd(): string[] {
+  const dir = process.env.E2E_EPMD_DIR ?? ''
+  const uid = process.getuid?.()
+  if (!path.isAbsolute(dir) || !path.basename(dir).endsWith('_' + topology.owner.slice(0, 8)) || uid === undefined) {
+    die('E2E_EPMD_DIR 必须是带本次 owner 后缀的独占绝对路径')
+  }
+  try {
+    const stat = fs.lstatSync(dir)
+    if (!stat.isDirectory() || fs.realpathSync(dir) !== dir || stat.uid !== uid || (stat.mode & 0o777) !== 0o700) {
+      die('EPMD 目录权限或归属不符')
+    }
+    const { epmdPid: pid, epmdPort: port } = topology
+    const opts = { env: epmdToolEnvironment(), encoding: 'utf8' as const, timeout: 5000 }
+    const listeners = execFileSync('lsof', ['-nP', '-iTCP:' + port, '-sTCP:LISTEN', '-Fpn'], opts)
+    const cwd = execFileSync('lsof', ['-a', '-p', pid, '-d', 'cwd', '-Fn'], opts)
+    const proc = execFileSync('ps', ['-p', pid, '-o', 'uid=', '-o', 'comm='], opts)
+    if (!isOwnedEpmd({ listeners, cwd, process: proc }, { pid, port, dir, uid })) {
+      die('EPMD 进程、私有工作目录或实际 loopback 监听不符')
+    }
+    const lines = execFileSync('epmd', ['-port', port, '-names'], opts).trimEnd().split('\n')
+    if (lines[0] !== 'epmd: up and running on port ' + port + ' with data:') {
+      die('EPMD 查询未绑定本轮端口')
+    }
+    return lines.slice(1)
+  } catch {
+    return die('无法核实本轮专属 EPMD；不得使用共享服务')
+  }
+}
+
+function ownReleaseVersionDir(dir: string): string {
+  const release = path.join(dir, '_rel', 'imboy', 'releases')
+  const names = fs.readdirSync(release, { withFileTypes: true }).filter(v => v.isDirectory())
+  if (names.length !== 1) die('需要独占目录内唯一的 release 版本')
+  return path.join(release, names[0].name)
+}
+
+function verifyReleaseStorage(dir: string): void {
+  const root = fs.realpathSync(dir)
+  for (const literal of ['deps', '.erlang.mk', 'ebin', '_rel']) {
+    const actual = path.join(root, literal)
+    if (!fs.lstatSync(actual).isDirectory() || fs.realpathSync(actual) !== actual) {
+      die('拒绝共享或重定向的构建目录：' + literal)
+    }
+  }
+  const journal = process.env.E2E_JOURNAL_DIR ?? ''
+  const suffix = '_' + topology.owner.slice(0, 8)
+  if (!path.isAbsolute(journal) || !path.basename(journal).endsWith(suffix)) {
+    die('E2E_JOURNAL_DIR 必须是带本轮 owner 后缀的独占绝对路径')
+  }
+  const stat = fs.lstatSync(journal)
+  if (!stat.isDirectory() || fs.realpathSync(journal) !== journal ||
+      stat.uid !== process.getuid?.() || (stat.mode & 0o777) !== 0o700) {
+    die('Journal 目录不符合 UID、权限或路径归属要求')
+  }
+  const config = path.join(ownReleaseVersionDir(root), 'sys.config')
+  if (!fs.realpathSync(config).startsWith(root + path.sep)) die('release 配置指向外部目录')
+  // Parse the actual Erlang term instead of grepping a possibly inactive value.
+  const verify =
+    '[Config, Expected] = init:get_plain_arguments(), ' +
+    '{ok, [Apps]} = file:consult(Config), true = lists:all(fun erlang:is_tuple/1, Apps), ' +
+    '[Backend] = [V || {imboy, V} <- Apps], [{127,0,0,1}] = [Ip || {listen_ip, Ip} <- Backend], ' +
+    '[Opts] = [V || {imboy_journal, V} <- Apps], ' +
+    '[Expected] = [D || {data_dir, D} <- Opts], ' +
+    '[single] = [M || {mode, M} <- Opts], halt(0).'
+  try {
+    execFileSync('erl', ['-noshell', '-noinput', '+S', '1:1', '+A', '1', '-eval', verify, '-extra', config, journal],
+      { env: { ...localToolEnvironment(), ERL_CRASH_DUMP: '/dev/null' }, stdio: 'ignore', timeout: 5000 })
+  } catch {
+    die('release 实际 Journal 配置未绑定本次独占路径')
+  }
+}
+
 function cmdStart(): void {
   const dir = requireBackendDir()
+  for (const name of ['.env', '.env.local']) {
+    try {
+      fs.lstatSync(path.join(dir, name))
+      die('隔离后端目录不得含会覆盖测试目标的 .env 或 .env.local')
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') die('无法核验后端环境文件')
+    }
+  }
+  verifyReleaseStorage(dir)
+  const accessKey = process.env.E2E_GARAGE_ACCESS_KEY
+  const secretKey = process.env.E2E_GARAGE_SECRET_KEY
+  const bucket = process.env.E2E_GARAGE_BUCKET
+  if (!accessKey || !secretKey || !bucket) die('缺少专属 Garage 测试凭据或 bucket')
   fs.mkdirSync(LOG_DIR, { recursive: true })
 
   // 端口/节点名冲突前置检查（fail-fast，不悄悄撞别人）
@@ -131,15 +260,20 @@ function cmdStart(): void {
   } catch {
     // 期望：连不上 = 空闲
   }
-  const epmd = execFileSync('epmd', ['-names'], { encoding: 'utf8' })
-  if (epmd.includes(`name ${NODE_NAME} `)) {
-    die(`Erlang 节点 ${NODE_NAME} 已存在（先 bun scripts/e2e-backend.mts stop）`)
+  if (requireOwnedEpmd().length !== 0) {
+    die('专属 EPMD 已有注册节点；不得启动或接管')
   }
 
   // start_node.sh <nodename> [cookie] [port] [exclude_apps] [daemon]：
   // 必须用 daemon 模式——console 模式的 stdin 在 detached spawn 下立即 EOF，
   // Erlang shell 收到 EOF 即 halt 节点（实测 11:40Z 启动 3s 后自杀）。
   // daemon 模式由 rel 脚本正确 detach，日志落 release 的 log/ 目录 + 本仓镜像日志。
+  // 启动结果不确定时保留记录，避免另一个进程接管同一工作树。
+  try {
+    claimBackend(OWNER_FILE, backendOwner(topology, dir, process.env))
+  } catch {
+    die('无法独占本工作树归属记录，先核实已有节点及文件权限')
+  }
   const child = spawn(
     path.join(dir, 'scripts', 'start_node.sh'),
     [NODE_NAME, 'imboycookie', HTTP_PORT, '', 'daemon'],
@@ -148,7 +282,7 @@ function cmdStart(): void {
       detached: true,
       stdio: ['ignore', fs.openSync(BACKEND_LOG, 'a'), fs.openSync(BACKEND_LOG, 'a')],
       env: {
-        ...process.env,
+        ...epmdToolEnvironment(),
         IMBOYENV: 'local', // 验证码旁路（adm_passport_handler 固定码 1234 仅 local/dev/test 放行）
         HTTP_PORT, // imboy_app.erl 运行时覆盖监听端口
         // scratch DB 注入：imboy_env boot 时覆盖 pg_conf + super_account（迁移连接）
@@ -158,6 +292,16 @@ function cmdStart(): void {
         IMBOY_PG_PASSWORD: PGPASSWORD,
         IMBOY_PG_DATABASE: DB,
         IMBOY_AUTO_MIGRATE: 'true',
+        // 该 fixture 只启动一个后端；显式清除示例配置中的集群对等节点。
+        IMBOY_CLUSTER_NODES: '[]',
+        IMBOY_NODE_HOST: '127.0.0.1',
+        IMBOY_DIST_INTERFACE: '{127,0,0,1}',
+        IMBOY_GARAGE_ENDPOINT: GARAGE_ENDPOINT,
+        IMBOY_GARAGE_PUBLIC_ENDPOINT: GARAGE_ENDPOINT,
+        IMBOY_GARAGE_BUCKET: bucket,
+        IMBOY_GARAGE_ACCESS_KEY: accessKey,
+        IMBOY_GARAGE_SECRET_KEY: secretKey,
+        IMBOY_ATTACHMENT_REGISTRY_FROM_GARAGE: '1',
         // E2E 压力基线：默认 api_per_ip=60/min 会被浏览器套件打穿（/passport/meta、
         // /current、rbac/me 等高频轮询同 IP），429 噪声淹没真实断言。
         IMBOY_THROTTLE_API_PER_USER: '100000',
@@ -180,7 +324,8 @@ function cmdStart(): void {
     },
   )
   child.unref()
-  fs.writeFileSync(PID_FILE, String(child.pid))
+  if (!child.pid) die('无法启动本轮隔离节点')
+  fs.writeFileSync(PID_FILE, String(child.pid), { mode: 0o600 })
   console.log(`[start] 后端启动中 pid=${child.pid} node=${NODE_NAME}@127.0.0.1 http=${backendBaseUrl()} db=${DB}`)
   console.log(`[start] 日志: ${BACKEND_LOG}（首启迁移 151 条，分钟级）`)
 }
@@ -649,7 +794,8 @@ async function cmdStatus(): Promise<void> {
   let backend = 'DOWN'
   try {
     const res = await fetch(`${backendBaseUrl()}/healthz`, { signal: AbortSignal.timeout(2000) })
-    backend = res.ok ? `UP (${backendBaseUrl()})` : `BROKEN (healthz ${res.status})`
+    backend = isReadyBackend(res.status, await res.json(), NODE_NAME)
+      ? `UP (${backendBaseUrl()})` : `BROKEN (healthz ${res.status})`
   } catch { /* DOWN */ }
   let setup = 'unknown'
   if (backend.startsWith('UP')) {
@@ -668,53 +814,55 @@ async function cmdStatus(): Promise<void> {
   )
 }
 
+function requireBackendOwner(dir: string): void {
+  if (!matchesBackend(OWNER_FILE, backendOwner(topology, dir, process.env))) {
+    die('本工作树无匹配的节点和依赖归属记录')
+  }
+}
+
 function cmdStop(): void {
   const dir = requireBackendDir()
   const bin = path.join(dir, '_rel', 'imboy', 'bin', 'imboy')
-  // rel 脚本会 setid/派生 heart；直接 stop 目标节点（名字唯一，不会误伤主树 imboy_local）
+  requireBackendOwner(dir)
+  const vmArgsPath = path.join(ownReleaseVersionDir(dir), 'vm.args')
+  const vmArgs = fs.readFileSync(vmArgsPath, 'utf8')
+  const args = vmArgs.split(/\r?\n/).filter(line => /^-(?:sname|name) /.test(line))
+  if (args.length !== 1 || args[0] !== '-name ' + NODE_NAME + '@127.0.0.1') {
+    die('拒绝停止 vm.args 身份不符的节点')
+  }
+  const names = requireOwnedEpmd()
+  if (names.length !== 1 || !names[0]?.startsWith('name ' + NODE_NAME + ' at port ')) {
+    die('拒绝停止未注册于本轮专属 EPMD 的节点')
+  }
   try {
     execFileSync(bin, ['stop'], {
       cwd: dir,
-      env: { ...process.env, NODE_NAME: NODE_NAME },
+      env: { ...epmdToolEnvironment(), NODE_NAME, VMARGS_PATH: vmArgsPath },
       encoding: 'utf8',
       timeout: 30_000,
     })
     console.log(`[stop] 已停止节点 ${NODE_NAME}`)
   } catch (err) {
-    console.warn(`[stop] rel stop 失败（可能已停）：${String(err)}`)
+    die('专属 release 停止未获确认，保留归属记录')
   }
   if (fs.existsSync(PID_FILE)) fs.rmSync(PID_FILE)
+  fs.rmSync(OWNER_FILE)
 }
 
-// ---------------------------------------------------------------------------
-
-/** Garage 就绪预检（b3 取证 20260929）：宿主重启后 garage-local 不自启，宕机时
- * 上传类用例确定性挂（HTTP 200 + code:950），start 即 fail-fast 并给修复指引。 */
-async function garageReadyOrDie(): Promise<void> {
-  const up = await new Promise<boolean>((resolve) => {
-    const probe = spawn('nc', ['-z', '127.0.0.1', '3900'], { stdio: 'ignore' })
-    probe.on('exit', (code) => resolve(code === 0))
-    probe.on('error', () => resolve(false))
-  })
-  if (!up) {
-    console.error(
-      '[start][FATAL] Garage(127.0.0.1:3900) 未就绪——先 `docker start garage-local` 再重跑' +
-        '（宿主重启后不会自启，建议 `docker update --restart unless-stopped garage-local`）',
-    )
-    process.exit(1)
-  }
-  console.log('[start] Garage(127.0.0.1:3900) 就绪')
-}
-
-const command = process.argv[2] ?? ''
+if (command !== 'stop') requireOwnedDependencies()
 switch (command) {
   case 'db': cmdDb(); break
-  case 'start': cmdStart(); await garageReadyOrDie(); break
-  case 'seed': await cmdSeed(); break
-  case 'seed-data': cmdSeedData(); break
+  case 'start': cmdStart(); await waitForBackend(180000); break
+  case 'seed':
+  case 'seed-data': {
+    const dir = requireBackendDir()
+    requireBackendOwner(dir)
+    await waitForBackend(10000)
+    requireBackendOwner(dir)
+    if (command === 'seed') await cmdSeed()
+    else cmdSeedData()
+    break
+  }
   case 'status': await cmdStatus(); break
   case 'stop': cmdStop(); break
-  default:
-    console.log('用法: bun scripts/e2e-backend.mts <db|start|seed|seed-data|status|stop>')
-    process.exit(command ? 1 : 0)
 }

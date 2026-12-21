@@ -71,6 +71,9 @@ jobs:
       - name: Module boundary gate negative tests (#177)
         run: bun run test:module-boundary
 
+      - name: Admin backend fixture isolation guards
+        run: bun run test:e2e:backend-guard
+
       # ADM-08 关键业务流清单门（imboy#190）：清单缺失（exit 2）、未知 status、
       # entrypoint 指向不存在/越界的 spec、blocked 未写明缺失环境，任一出现即失败。
       # --inventory 模式内嵌严格语义，无需再传 --strict。

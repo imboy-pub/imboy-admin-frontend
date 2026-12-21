@@ -25,6 +25,7 @@
     "test:e2e:j02:preflight": "node scripts/j02-acceptance.mjs preflight",
     "test:e2e:j02:run": "node scripts/j02-acceptance.mjs run",
     "test:e2e:j02:guard": "node --test scripts/test/j02-acceptance.test.mjs",
+    "test:e2e:backend-guard": "bun test --isolate ./scripts/test/e2e-backend-isolation.test.ts",
     "test:e2e:install": "playwright install chromium",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
