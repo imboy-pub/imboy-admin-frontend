@@ -115,7 +115,9 @@ jobs:
         # 排在迁移之后。配方与 imboy nightly 同源（W1-A01 教训）：迁移文件不含
         # CREATE EXTENSION，扩展必须先铺；schema 未到 head 时 boot 会
         # {out_of_order,...} 起不来。drill_migrate.escript 默认 db=imboy_drill，
-        # 须显式 PGDATABASE=imboy_v1（scripts/drill_migrate.escript:24-28）。
+        # 须显式 PGDATABASE=imboy_v1（scripts/ops/migration/drill_migrate.escript，
+        # 0faee6720 起 scripts 重排后的新路径——旧根路径已不存在，致 nightly
+        # 连夜 exit 127，2026-12-22 修复）。
         working-directory: imboy
         env:
           PGHOST: 127.0.0.1
@@ -130,7 +132,7 @@ jobs:
             docker exec imboy_pg_nightly psql -X -U imboy_user -d imboy_v1 \
               -v ON_ERROR_STOP=1 -c "CREATE EXTENSION IF NOT EXISTS $ext;"
           done
-          ./scripts/drill_migrate.escript up
+          ./scripts/ops/migration/drill_migrate.escript up
 
       - name: Seed nightly admin account
         working-directory: imboy
