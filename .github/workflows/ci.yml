@@ -38,7 +38,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       # 普通 PR/push 始终对 main；配套验证只接受不可变 SHA。
       # Regular PR/push checks use main; paired runs accept only an immutable SHA.
@@ -55,7 +55,7 @@ jobs:
           printf 'ref=%s\n' "${backend_ref:-main}" >> "$GITHUB_OUTPUT"
 
       - name: Checkout backend SQL source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: imboy-pub/imboy
           ref: ${{ steps.backend-ref.outputs.ref }}
@@ -83,7 +83,7 @@ jobs:
           printf 'backend_tree=%s\n' "$backend_tree" >> "$GITHUB_OUTPUT"
 
       - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: ${{ env.BUN_VERSION }}
 
@@ -183,7 +183,7 @@ jobs:
 
       - name: Upload exact-SHA Admin contract receipt
         if: ${{ success() && github.event_name == 'workflow_dispatch' && inputs.backend_sha != '' }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: admin-contract-receipt
           path: |
@@ -243,7 +243,7 @@ jobs:
 
       - name: Upload cross-repo test report
         if: ${{ always() }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: cross-repo-contract
           path: test-results/cross-repo-contract.xml
@@ -260,7 +260,7 @@ jobs:
       IMBOY_REPO_DIR: ${{ github.workspace }}/.cross-repo/imboy
     steps:
       - name: Checkout tested frontend
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ needs.lint-and-build.outputs.admin_sha }}
           persist-credentials: false
@@ -275,12 +275,12 @@ jobs:
         run: python3 -B -m unittest discover -s scripts -p 'test_admin_entrypoint.py' -v
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
 
       # 必须先构建 Admin：宿主 node_modules 不得覆盖 Docker builder 安装的依赖。
       # Build Admin before host install/cross-repo checkout can enter COPY . .
       - name: Build and load the real Admin Dockerfile
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
           file: Dockerfile
@@ -294,7 +294,7 @@ jobs:
             org.opencontainers.image.revision=${{ needs.lint-and-build.outputs.admin_sha }}
 
       - name: Checkout the same tested backend for Widget pairing
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: imboy-pub/imboy
           ref: ${{ needs.lint-and-build.outputs.backend_sha }}
@@ -326,7 +326,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: ${{ env.BUN_VERSION }}
 
@@ -351,7 +351,7 @@ jobs:
           test "$(jq -r .source_head dist-widget/manifest.json)" = "$(git rev-parse HEAD)"
 
       - name: Build and load the real Widget Dockerfile
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
           file: Dockerfile.widget
@@ -379,7 +379,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
 
