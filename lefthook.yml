@@ -32,5 +32,6 @@ pre-push:
     lint:
       run: bun run lint
     unit-test:
-      run: bun run test
+      # FULL-04 退役凭据词表（RC v2，fail-closed）注入，与 ci.yml Test 步同源。
+      run: IMBOY_RETIRED_TERMS=.github/retired-terms.txt bun run test
 

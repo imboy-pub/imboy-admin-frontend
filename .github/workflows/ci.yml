@@ -195,6 +195,10 @@ jobs:
         run: bun run lint
 
       - name: Test
+        env:
+          # FULL-04 退役凭据词表（RC v2，fail-closed）：CI 注入仓内词表路径，
+          # 与 lefthook pre-push 的 unit-test 同源。
+          IMBOY_RETIRED_TERMS: ${{ github.workspace }}/.github/retired-terms.txt
         run: |
           set -euo pipefail
           bun run test src --coverage 2>&1 | tee coverage.txt

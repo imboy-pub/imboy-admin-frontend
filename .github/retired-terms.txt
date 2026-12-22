@@ -1,0 +1,12 @@
+# 退役凭据域字面量清单（RC v2 / FULL-04 外置词表；每行一词，# 注释）。
+#
+# 口径与 imboy 后端的 IMBOY_RETIRED_TERMS 同源。fail-closed 设计：词表缺失
+# 时 FULL-04 断言不得放行；词表本体不得进入被扫描的
+# src/modules/enterprise_apps 模块（本文件不在该扫描范围内）。
+# 属主可随退役凭据目录（imboy priv/migrations/00000396 口径）增补。
+#
+# 本地运行注入：
+#   IMBOY_RETIRED_TERMS=.github/retired-terms.txt bun run test
+application_credential
+allowed_prefix
+enterprise_application_credential
