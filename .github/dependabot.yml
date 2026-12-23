@@ -14,6 +14,13 @@ updates:
     directory: "/"
     cooldown:
       default-days: 7
+    ignore:
+      # jsdom >= 31.1.0 calls undici interceptors.decompress at JSDOM construction
+      # (lib/api.js); Bun 1.3.14's built-in undici shim only ships
+      # redirect/retry/dump, so every DOM test errors under CI's pinned runtime.
+      # Keep jsdom on 31.0.1 until BUN_VERSION is upgraded past that gap.
+      - dependency-name: "jsdom"
+        versions: [">=31.1.0"]
     patterns:
       - "*"
     multi-ecosystem-group: "weekly-dependencies"
