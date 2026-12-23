@@ -184,6 +184,24 @@ jobs:
           export IMBOY_PG_USER=imboy_user IMBOY_PG_PASSWORD="$IMBOY_PG_PASSWORD"
           export IMBOY_PG_DB=imboy_v1
           make rel > backend.log 2>&1
+          # dispatch 实证（run 51256242023）：release 的 {imboy_journal,data_dir} 取自后端入库
+          # 模板 config/sys.config.example（Makefile _SYS_RUNTIME_SRC 链在全新 checkout 的兜底）
+          # = /var/lib/imboy/journal。runner 普通用户在 root 所有的 /var/lib 下建不了两级目录：
+          # filelib:ensure_dir 吞掉父级 eacces 后对叶子 make_dir 报 enoent →
+          # imboy_journal_cluster:ensure_storage_format_marker/2 badmatch → 后端启动崩溃循环、
+          # healthz 永不就绪。部署链/Helm 预建该卷，裸 runner 须自建。目录从本次 release 的
+          # 运行时配置只读这一个键（不回显其他配置值）；模板改路径时本步自动跟随，不跨仓硬编码。
+          JOURNAL_DIR=$(erl -noshell -eval '
+            Dir = try
+                    {ok, [Apps | _]} = file:consult("config/sys.runtime.config"),
+                    proplists:get_value(
+                      data_dir, proplists:get_value(imboy_journal, Apps, []), "")
+                  catch _:_ -> "" end,
+            io:format("~s", [Dir]),
+            halt(0).' </dev/null)
+          [ -n "$JOURNAL_DIR" ] || { echo "journal data_dir missing in runtime config" >&2; exit 1; }
+          echo "journal data_dir: $JOURNAL_DIR"
+          sudo install -d -o "$(id -u)" -g "$(id -g)" "$JOURNAL_DIR"
           # 五轮实证：make run 的 console 模式读 stdin，nohup 后台化后 EOF 即自杀
           # （heart: Would reboot）——必须用 release 守护模式（本地实测 healthz 200）。
           _rel/imboy/bin/imboy start
@@ -193,7 +211,9 @@ jobs:
             fi
             sleep 2
             if [ "$i" -eq 90 ]; then
-              echo "backend failed to become healthy; tail release log:"
+              echo "backend failed to become healthy; tail release error log (crash reason):"
+              tail -30 _rel/imboy/log/error.log 2>/dev/null | cut -c1-400 || true
+              echo "--- tail erlang.log.1:"
               tail -50 _rel/imboy/log/erlang.log.1 2>/dev/null || tail -50 backend.log
               exit 1
             fi
