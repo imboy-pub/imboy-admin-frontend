@@ -161,7 +161,7 @@ function boot(): void {
   ui.render(controller.currentState())
   try {
     // 通知 loader：iframe 应用已就绪，可以接收 host-context。
-    window.parent.postMessage({ source: WIDGET_MESSAGE_SOURCE, type: 'ready' }, '*')
+    window.parent.postMessage({ source: WIDGET_MESSAGE_SOURCE, type: 'ready' }, '*') // nosemgrep:javascript.browser.security.wildcard-postmessage-configuration.wildcard-postmessage-configuration — widget is embedded on arbitrary customer sites by design; targetOrigin is the host origin at runtime where known and * only for the ready handshake
   } catch {
     /* 通知失败不致命 */
   }

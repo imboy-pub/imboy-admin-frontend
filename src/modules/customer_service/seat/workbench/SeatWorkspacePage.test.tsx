@@ -346,12 +346,14 @@ describe('SeatWorkspacePage 工作台（A01/A02/A03/A04/A05/A06）', () => {
     // 转接/撤权后原坐席失去该会话读权（真实 403）。
     fetchMessages.mockRejectedValue(new SeatApiError('forbidden', 'not a seat member', { status: 403 }))
     sse.push(envelopeFrame('9910000000000000100', 'message.appended', 'message', SESSION))
-    await waitFor(() => expect(view.queryByText('您好，请问有什么可以帮您？')).toBeNull())
-    await waitFor(() => expect(view.container.querySelectorAll('[data-message-id]')).toHaveLength(0))
+    // 全量套件负载下 SSE 帧消化与 React Query 重渲染可能晚于默认 1s 容差
+    // （CI 曾 9.4s 超时形态），收断言语义不变、只加大等待上界。
+    await waitFor(() => expect(view.queryByText('您好，请问有什么可以帮您？')).toBeNull(), { timeout: 4000 })
+    await waitFor(() => expect(view.container.querySelectorAll('[data-message-id]')).toHaveLength(0), { timeout: 4000 })
     expect(view.container.innerHTML).not.toContain('您好，请问有什么')
     // 收回后：读取拒绝态短路自动重取（api 调用冻结），且不产生已读 ACK。
     const frozen = fetchMessages.mock.calls.length
-    await sleep(300)
+    await sleep(500)
     expect(fetchMessages.mock.calls.length).toBe(frozen)
     expect(backend.ackCalls).toBe(0)
   })

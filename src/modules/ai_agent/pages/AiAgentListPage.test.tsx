@@ -104,7 +104,9 @@ describe('AiAgentListPage 列表与分类筛选', () => {
       view = renderPage()
     })
     await waitFor(() => expect(listCalls.length).toBeGreaterThan(0))
-    expect(view.getByTestId('category-filter').tagName).toBe('INPUT')
+    // 首帧筛选器可能随数据驱动渲染晚一拍挂载（全量套件负载下放大），
+    // 挂载等待必须有界重试，不得同步断言。
+    await waitFor(() => expect(view.getByTestId('category-filter').tagName).toBe('INPUT'))
 
     // 模拟分页切到第 2 页后再筛选，验证筛选重置 page=1
     const user = userEvent.setup()
@@ -116,7 +118,7 @@ describe('AiAgentListPage 列表与分类筛选', () => {
           ({ params }) => params?.category === 'medical' && params?.page === 1,
         ),
       ).toBe(true)
-    })
+    }, { timeout: 3000 })
     expect(view).toBeTruthy()
   })
 
