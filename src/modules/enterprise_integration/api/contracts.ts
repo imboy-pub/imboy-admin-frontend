@@ -29,12 +29,12 @@ export const READ_PERMISSION = 'enterprise_business:read'
 export const WRITE_PERMISSION = 'enterprise_business:write'
 
 /**
- * ⚠️ 后端聚合面接线状态开关（BE01 接线完成后改为 true）。
+ * 后端聚合面接线状态开关（BE01 接线完成后已翻 true；保留为回滚开关）。
  *
- * `false`（**当前状态**）：`/api/adm/enterprise/integration/*`（GI-01..GI-13）
- * 尚未在后端注册，404 / 501 归类为 `aggregationUnavailable`，页面显示
+ * `true`（**当前状态**）：`/api/adm/enterprise/integration/*`（GI-01..GI-13）
+ * 已在后端注册，404 归类为 `notFound`（资源不存在）。
+ * `false`：404 / 501 归类为 `aggregationUnavailable`，页面显示
  * 「聚合面未接线」的诚实失败。
- * `true`：BE01 已注册 GI 路由族，404 归类为 `notFound`（资源不存在）。
  *
  * 该开关只影响**错误文案分类**，不影响任何请求路径与权限判定。
  */
